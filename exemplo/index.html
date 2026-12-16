@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RB26 - teste ao vivo</title>
+<style>
+ body{font-family:system-ui,sans-serif;background:#111;color:#eee;display:flex;flex-direction:column;align-items:center;gap:18px;padding:30px;user-select:none;-webkit-user-select:none}
+ button{font-size:20px;padding:16px 28px;border-radius:12px;border:0;background:#2a6df4;color:#fff;touch-action:none}
+ #acel{background:#d33;font-size:24px;padding:40px 50px}
+ #rpm{font-size:48px;font-variant-numeric:tabular-nums}
+ small{color:#999}
+</style></head><body>
+<h2>Motor RB26 - teste ao vivo</h2>
+<button id="ligar">Ligar o motor</button>
+<div id="rpm">0 rpm</div>
+<button id="acel" disabled>Segure para acelerar</button>
+<small>No computador, segure a barra de espaço. Exemplo mínimo: o som é gerado ao vivo pelo motor/dsp.js.</small>
+<script src="../motor/dsp.js"></script>
+<script src="../motor/perfil_rb26.js"></script>
+<script>
+// 1) monta o codigo do AudioWorklet a partir do motor (funciona ate abrindo o arquivo direto, sem servidor)
+function codigoWorklet(){
+  const partes=[bqNew,bqSet,bqPeak,bqRun].map(f=>f.toString());
+  partes.push(EngineDSP.toString(),'const RB26='+JSON.stringify(RB26)+';',`
+  class RB26Proc extends AudioWorkletProcessor{
+    constructor(){super();this.d=new EngineDSP(sampleRate,RB26);
+      this.port.onmessage=e=>{const m=e.data;if(m.set)this.d.set(m.set);if(m.bov)this.d.bovTrig(m.bov);};}
+    process(inp,out){const o=out[0][0];this.d.process(o,o.length);for(let c=1;c<out[0].length;c++)out[0][c].set(o);return true;}
+  }
+  registerProcessor('rb26',RB26Proc);`);
+  return 'data:application/javascript;base64,'+btoa(unescape(encodeURIComponent(partes.join('\n'))));
+}
+let ctx,no,analisador,acelerando=false,rpm=0,fase='desligado',t0=0;
+const enviar=v=>no&&no.port.postMessage({set:v});
+async function ligar(){
+  if(ctx)return;
+  ctx=new AudioContext(); await ctx.audioWorklet.addModule(codigoWorklet());
+  no=new AudioWorkletNode(ctx,'rb26',{outputChannelCount:[2]});
+  const vol=new GainNode(ctx,{gain:0.6}); analisador=new AnalyserNode(ctx,{fftSize:2048});
+  no.connect(vol).connect(analisador).connect(ctx.destination);
+  fase='partida'; t0=performance.now(); document.getElementById('acel').disabled=false;
+  requestAnimationFrame(passo);
+}
+// 2) "fisica" simples do motor parado: segurou = giro sobe; soltou = giro cai ate a marcha lenta
+let antes=performance.now();
+function passo(agora){
+  const dt=Math.min(0.05,(agora-antes)/1000); antes=agora; const t=(agora-t0)/1000;
+  if(fase==='partida'){                       // motor de arranque ~1 s, depois pega
+    enviar({rpm:220+30*Math.sin(t*40),load:0.03,starter:1});
+    if(t>1.0){fase='ligado';rpm=1700;enviar({starter:0});}
+  }else{
+    const lenta=1000+40*Math.sin(t*8);
+    if(acelerando){rpm+=(2500+7000*Math.sqrt(Math.max(0,1-rpm/8000)))*dt; if(rpm>7500)rpm=7350;}  // corte de giro
+    else rpm=lenta+(rpm-lenta)*Math.exp(-2.8*dt);
+    enviar({rpm,load:acelerando?1:(rpm<1200?0.18:0)});
+  }
+  document.getElementById('rpm').textContent=Math.round(fase==='partida'?0:rpm)+' rpm';
+  requestAnimationFrame(passo);
+}
+window.__nivel=()=>{if(!analisador)return -200;const a=new Float32Array(analisador.fftSize);analisador.getFloatTimeDomainData(a);let s=0;for(const v of a)s+=v*v;return 10*Math.log10(s/a.length+1e-20);};
+window.__rpm=()=>rpm;
+const b=document.getElementById('acel');
+document.getElementById('ligar').onclick=ligar;
+b.onpointerdown=e=>{acelerando=true;b.setPointerCapture(e.pointerId);};
+b.onpointerup=b.onpointercancel=()=>{acelerando=false;};
+addEventListener('keydown',e=>{if(e.code==='Space'){e.preventDefault();if(ctx)acelerando=true;}});
+addEventListener('keyup',e=>{if(e.code==='Space')acelerando=false;});
+</script></body></html>

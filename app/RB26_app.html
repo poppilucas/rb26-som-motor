@@ -1,0 +1,349 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>R34 RB26 - teste de som</title>
+<style>
+ *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+ html,body{margin:0;height:100%;background:#0d0f14;color:#e8ecf2;font-family:system-ui,-apple-system,sans-serif;
+   user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;overscroll-behavior:none}
+ body{display:flex;flex-direction:column;padding:max(12px,env(safe-area-inset-top)) 14px max(14px,env(safe-area-inset-bottom));gap:12px}
+ header{display:flex;justify-content:space-between;align-items:center}
+ h1{font-size:16px;margin:0;color:#8fa3c0;font-weight:600}
+ button{font:inherit;border:0;border-radius:14px;color:#fff;touch-action:none;cursor:pointer}
+ #ligar{background:#1f8f4e;padding:10px 18px;font-size:16px;font-weight:700}
+ #ligar.on{background:#8f1f2a}
+ .painel{background:#161a22;border-radius:18px;padding:14px 16px;display:flex;flex-direction:column;gap:10px}
+ .linha{display:flex;justify-content:space-between;align-items:flex-end}
+ #rpm{font-size:44px;font-weight:800;font-variant-numeric:tabular-nums;line-height:1}
+ #rpm small,#vel small{font-size:14px;color:#8fa3c0;font-weight:500}
+ #marcha{font-size:64px;font-weight:900;line-height:1;color:#ffcc33;min-width:60px;text-align:center}
+ #vel{font-size:30px;font-weight:800;font-variant-numeric:tabular-nums;text-align:right;line-height:1}
+ .barra{position:relative;height:18px;background:#0b0d12;border-radius:9px;overflow:hidden}
+ .barra i{position:absolute;left:0;top:0;bottom:0;width:0;background:linear-gradient(90deg,#2a7bf4,#28c76f 55%,#ffcc33 80%,#ff3b3b)}
+ .barra .red{position:absolute;right:0;top:0;bottom:0;width:12.5%;background:rgba(255,59,59,.25)}
+ .mini{height:8px}.mini i{background:#5ac8fa}
+ .rot{display:flex;justify-content:space-between;font-size:11px;color:#6c7a90}
+ #msg{min-height:18px;font-size:13px;color:#ffb020;text-align:center}
+ .cambio{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px}
+ .cambio button{background:#2a3242;padding:16px 0;font-size:18px;font-weight:700}
+ .pedais{display:grid;grid-template-columns:1fr 1.3fr;gap:12px;flex:1;min-height:150px}
+ .pedais button{font-size:20px;font-weight:800;letter-spacing:.5px}
+ #freio{background:#5a2330}#acel{background:#22513a}
+ button.ativo{filter:brightness(1.7);transform:scale(.98)}
+ button:disabled{opacity:.35}
+ .dica{font-size:11px;color:#6c7a90;text-align:center}
+</style></head><body>
+<header><h1>Skyline R34 · RB26 · teste de som</h1><button id="ligar">Ligar</button></header>
+<div class="painel">
+  <div class="linha">
+    <div id="rpm">0 <small>rpm</small></div>
+    <div id="marcha">N</div>
+    <div id="vel">0 <small>km/h</small></div>
+  </div>
+  <div class="barra"><div class="red"></div><i id="tac"></i></div>
+  <div class="rot"><span>0</span><span>2</span><span>4</span><span>6</span><span>8 ×1000</span></div>
+  <div class="rot"><span>turbo</span><span></span></div>
+  <div class="barra mini"><i id="turbo"></i></div>
+</div>
+<div id="msg">Toque em <b>Ligar</b> para dar a partida.</div>
+<div class="cambio">
+  <button id="reduzir">▼ Reduzir</button>
+  <button id="neutro">N</button>
+  <button id="subir">Subir ▲</button>
+</div>
+<div class="pedais">
+  <button id="freio">FREIO</button>
+  <button id="acel">ACELERADOR</button>
+</div>
+<div class="dica">Teclado: W/↑ acelera · S/↓ freia · E sobe marcha · Q reduz · N neutro · L liga/desliga</div>
+
+<script>
+// Motor RB26 (Skyline R34, turbo unico, escape HKS) - sintetizador procedural.
+// Funciona ao vivo (AudioWorklet no navegador) e offline. Veja ../README.md
+function bqNew(){return {b0:1,b1:0,b2:0,a1:0,a2:0,x1:0,x2:0,y1:0,y2:0};}
+function bqSet(f,type,freq,Q,sr){
+  if(freq>sr*0.45)freq=sr*0.45; if(freq<10)freq=10;
+  var w=2*Math.PI*freq/sr,cs=Math.cos(w),sn=Math.sin(w),al=sn/(2*Q),a0=1+al,b0,b1,b2;
+  if(type===0){b0=(1-cs)/2;b1=1-cs;b2=b0;} else if(type===1){b0=al;b1=0;b2=-al;} else {b0=(1+cs)/2;b1=-(1+cs);b2=b0;}
+  f.b0=b0/a0;f.b1=b1/a0;f.b2=b2/a0;f.a1=-2*cs/a0;f.a2=(1-al)/a0;
+}
+function bqPeak(f,freq,Q,g,sr){
+  var A=Math.pow(10,g/40),w=2*Math.PI*Math.min(freq,sr*0.45)/sr,cs=Math.cos(w),al=Math.sin(w)/(2*Q),a0=1+al/A;
+  f.b0=(1+al*A)/a0;f.b1=-2*cs/a0;f.b2=(1-al*A)/a0;f.a1=-2*cs/a0;f.a2=(1-al/A)/a0;
+}
+function bqRun(f,x){var y=f.b0*x+f.b1*f.x1+f.b2*f.x2-f.a1*f.y1-f.a2*f.y2;f.x2=f.x1;f.x1=x;f.y2=f.y1;f.y1=y;return y;}
+class EngineDSP{
+  constructor(sr,P){
+    this.sr=sr;this.isr=1/sr;this.P=Object.assign({},P);
+    this.P.d1=Math.round(P.pipes[0]*sr/1000);this.P.d2=Math.round(P.pipes[1]*sr/1000);
+    this.cur={rpm:0,load:0,boost:0,speed:0,starter:0,crackle:0,master:1};this.tgt=Object.assign({},this.cur);
+    const k=s=>1-Math.exp(-1/(s*sr));
+    this.k={rpm:k(.012),load:k(.018),boost:k(.05),speed:k(.1),starter:k(.03),crackle:k(.05),master:k(.05)};
+    this.theta=0;this.M=8191;this.b1=new Float32Array(8192);this.b2=new Float32Array(8192);this.wi=0;this.l1=0;this.l2=0;
+    this.cg=new Float32Array(16).fill(1);this.lph=new Float32Array(16).fill(1);
+    this.dcx=0;this.dcy=0;this.dcR=1-2*Math.PI*25/sr;
+    this.muf=bqNew();this.bsF=bqNew();this.dryF=bqNew();this.inF=bqNew();this.hsF=bqNew();this.hsF3=bqNew();this.hsF2=bqNew();this.bvF=bqNew();this.bvF2=bqNew();this.wdF=bqNew();
+    this.pop=0;this.popA=0;this.popD=Math.exp(-1/(.006*sr));
+    this.bv2=0;this.bvT=9;this.bvS=0;this.chPh=0;this.chPh2=0;this.chPh3=0;this.bvLo=bqNew();this.bvLo2=bqNew();this.bvLo3=bqNew();this.bvLo4=bqNew();this.bvHi=bqNew();this.bov=0;this.bovA=0;this.bovD=Math.exp(-1/(P.bovTau*sr));this.bovK=k(.015);
+    this.eqF=(P.eq||[]).map(e=>{const f=bqNew();bqPeak(f,e[0],e[1],e[2],sr);return f;});this.hpF=bqNew();if(P.hpF)bqSet(this.hpF,2,P.hpF,0.7,sr);
+    this.wh=0;this.wh2=0;this.st=0;this.road=0;this.road2=0;
+  }
+  set(v){Object.assign(this.tgt,v);}
+  bovTrig(s){if(this.P.bovMode===2){this.bvS=s;this.bvT=-this.P.chDelay;}else{this.bov=Math.max(this.bov,s);this.bovA=0;}}
+  process(out,n){
+    const P=this.P,c=this.cur,t=this.tgt,k=this.k,sr=this.sr,isr=this.isr,TAU=2*Math.PI;
+    bqSet(this.dryF,0,P.dryF,0.7,sr);if(P.bass)bqSet(this.bsF,0,P.bassF||140,0.9,sr);bqSet(this.muf,0,P.toneBase+P.toneLoad*c.load+P.toneRpm*c.rpm,.8,sr);
+    bqSet(this.inF,1,300+c.rpm*.15,1.0,sr);
+    const wf=P.whMin+c.boost*(P.whMax-P.whMin);
+    bqSet(this.hsF,1,P.hissF,0.7,sr);bqSet(this.hsF3,1,P.hissF2,0.9,sr); bqSet(this.hsF2,1,P.raspF,1.2,sr);
+    bqSet(this.bvF,1,P.bovF,P.bovQ,sr);bqSet(this.bvLo,1,P.bvLoF,1.1,sr);bqSet(this.bvLo2,0,P.bvLoF*1.5,0.7,sr);bqSet(this.bvLo3,2,P.bvLoHP,0.7,sr);bqSet(this.bvLo4,0,P.bvLoF*1.5,0.7,sr);bqSet(this.bvHi,1,P.bvHiF,1.0,sr); bqSet(this.bvF2,2,700,0.7,sr);
+    bqSet(this.wdF,1,500+c.speed*9,.6,sr);
+    const roadK=1-Math.exp(-TAU*(90+c.speed*5)/sr), rpmN=Math.min(1.2,c.rpm/P.redline);
+    for(let i=0;i<n;i++){
+      for(const key in k) c[key]+=(t[key]-c[key])*k[key];
+      const rpm=c.rpm,load=c.load;
+      this.theta+=rpm*isr/120; if(this.theta>=1)this.theta-=1;
+      let ex=0;
+      for(let j=0;j<P.cyl;j++){
+        let ph=this.theta-P.offsets[j]; if(ph<0)ph+=1;
+        if(ph<this.lph[j]){
+          this.cg[j]=P.amps[j]*(1+(P.alt||0)*(j%2?-1:1))*(1+P.jitter*(1.6-load)*(Math.random()*2-1));
+          if(c.crackle>.02&&Math.random()<P.popProb*c.crackle){this.pop=1;this.popA=.4+Math.random()*.9;}
+        }
+        this.lph[j]=ph;
+        if(ph<P.W){const x=ph/P.W,a=P.att||.08;ex+=(x<a?x/a:Math.exp((a-x)*P.pdec))*(1-x)*this.cg[j];}
+      }
+      const n1=Math.random()*2-1,n2=Math.random()*2-1,n3=Math.random()*2-1;
+      let e=ex*(.2+.8*Math.pow(load,.7))*(1+P.rough*n1*(.35+.65*load));
+      let popOut=0; if(this.pop>1e-4){popOut=n2*this.pop*this.popA;e+=popOut*1.6;this.pop*=this.popD;}
+      e+=1e-9*n1;
+      const dc=e-this.dcx+this.dcR*this.dcy;this.dcx=e;this.dcy=dc;
+      const r1=this.b1[(this.wi-P.d1)&this.M],r2=this.b2[(this.wi-P.d2)&this.M];
+      this.l1+=(r1-this.l1)*P.damp;this.l2+=(r2-this.l2)*P.damp;
+      const y1=dc-P.fb*this.l1,y2=dc-P.fb*this.l2;
+      this.b1[this.wi]=y1;this.b2[this.wi]=y2;this.wi=(this.wi+1)&this.M;
+      let m=bqRun(this.muf,(y1*P.mix1+y2*(1-P.mix1))+bqRun(this.dryF,dc)*P.dry);
+      if(P.bass)m+=bqRun(this.bsF,m)*P.bass;
+      const drv=P.drive*(.55+.7*load);
+      let s=Math.tanh(m*drv)*P.gain+popOut*.2;
+      for(const f of this.eqF)s=bqRun(f,s); if(P.hpF)s=bqRun(this.hpF,s);
+      // rasp: rpm-locked broadband (exhaust valve noise), modulated by pulses
+      s+=bqRun(this.hsF2,n3)*P.rasp*ex*Math.pow(load,P.raspPow||1);
+      s+=bqRun(this.inF,n1)*P.intake*3*Math.pow(load*rpmN,1.2)*(.55+.6*ex);
+      // turbo
+      const b=c.boost;
+      this.wh+=wf*isr;if(this.wh>=1)this.wh-=1;
+      s+=Math.sin(TAU*this.wh)*b*b*P.whAmp;
+      s+=(bqRun(this.hsF,n2)*P.hiss+bqRun(this.hsF3,n3)*P.hiss2)*Math.pow(b,P.hissPow);
+      if(this.bov>1e-4){this.bovA+=(1-this.bovA)*this.bovK;
+        const fl=1+P.bovFlutter*Math.sin(TAU*this.theta*3);
+        s+=bqRun(this.bvF2,bqRun(this.bvF,n2))*this.bov*this.bovA*P.bovAmp*fl;this.bov*=this.bovD;}
+      if(P.bovMode===2&&this.bvT<1.5){
+        const T=this.bvT; this.bvT+=isr;
+        if(T>=0){
+          // 1) "tiu": tom que desliza de chHi para chLo
+          if(T<P.chLen){
+            const fq=P.chLo+(P.chHi-P.chLo)/(1+Math.exp((T-P.chMid)/0.008));
+            this.chPh+=fq*(1+0.004*n3)*isr; if(this.chPh>=1)this.chPh-=1;
+            const rl=P.chRel||0.03, env=Math.min(1,T/0.005)*(T<P.chLen-rl?1:0.5+0.5*Math.cos(Math.PI*(T-(P.chLen-rl))/rl));
+            // corpo: harmonicos, segunda voz levemente desafinada e sub-oitava
+            this.chPh2+=fq*1.009*isr; if(this.chPh2>=1)this.chPh2-=1;
+            this.chPh3+=fq*0.5*isr; if(this.chPh3>=1)this.chPh3-=1;
+            const H2=P.chH2!=null?P.chH2:0.12, H3=P.chH3||0;
+            const v1=Math.sin(TAU*this.chPh)+H2*Math.sin(2*TAU*this.chPh)+H3*Math.sin(3*TAU*this.chPh);
+            const v2=Math.sin(TAU*this.chPh2)+H2*Math.sin(2*TAU*this.chPh2)+H3*Math.sin(3*TAU*this.chPh2);
+            s+=(v1+(P.chDet||0)*v2+(P.chSub||0)*Math.sin(TAU*this.chPh3))*env*this.bvS*P.chAmp;
+          }
+        }
+        // 2) "psshh": chiado em duas faixas (começa junto com a troca), a aguda some primeiro
+        const Th=T+P.chDelay, atk=Math.min(1,Th/0.015), dl=Th<P.bvHold?1:Math.exp(-(Th-P.bvHold)/P.bvLoTau), dh=Math.exp(-Th/P.bvHiTau);
+        s+=(bqRun(this.bvLo4,bqRun(this.bvLo3,bqRun(this.bvLo2,bqRun(this.bvLo,n2))))*dl*P.bvLoAmp+bqRun(this.bvHi,n3)*dh*P.bvHiAmp)*atk*this.bvS;
+      }
+      if(c.starter>1e-3){this.st+=(rpm*.55+70)*isr;if(this.st>=1)this.st-=1;const comp=.5+.5*Math.cos(TAU*this.theta*P.cyl/2);
+        s+=(Math.sin(TAU*this.st)+.45*Math.sin(2*TAU*this.st)+.25*Math.sin(3*TAU*this.st))*c.starter*.09*(.45+.55*comp);}
+      this.road+=(n1-this.road)*roadK;this.road2+=(this.road-this.road2)*roadK;
+      const sp=c.speed; s+=(this.road2*Math.min(1,sp/40)*1.1+bqRun(this.wdF,n2)*Math.min(1,(sp/70)*(sp/70))*.22)*P.roadAmp;
+      out[i]=c.master*Math.tanh(s*.9);
+    }
+  }
+}
+
+</script>
+<script>
+// Perfil de timbre do RB26 (versao v10 - calibrado no video HKS Hi-Power). Veja ../README.md
+const RB26={cyl:6,
+  offsets:[0,0.1667,0.3333,0.5,0.6667,0.8333],   // irregularidade que se repete a cada volta (coletor do turbo único)
+  amps:[1,0.45,0.72,1,0.45,0.72],
+  jitter:.06,rough:.12,W:0.13,pdec:8,pipes:[2.4,0.65],mix1:.7,fb:.5,damp:.55,dry:2.3,dryF:260,
+  toneBase:200,toneLoad:1200,toneRpm:0.05,drive:1.9,gain:.75,rasp:1.0,raspF:750,intake:.08,
+  popProb:0,roadAmp:.25,redline:8000,
+  whMin:7500,whMax:12200,whAmp:0,hissF:4500,hiss:0,hissF2:9000,hiss2:0,hissPow:3,
+  bovF:1700,bovQ:.8,bovTau:.32,bovAmp:1.6,bovFlutter:0,
+  bovMode:2,chDelay:.03,chHi:810,chLo:595,chMid:.05,chLen:0.17,chAmp:0.31,bvLoF:1400,bvLoHP:950,bvHiF:4200,bvLoAmp:1.0,bvHiAmp:0.05,bvHold:0.07,bvLoTau:0.16,bvHiTau:.1,chRel:0.05,chH2:0.3,chH3:0.12,chDet:0.5,chSub:0.35,bass:0.2,bassF:140,alt:0.12,att:0.2,eq:[[270,0.8,-7],[560,2.2,6],[1150,0.8,4]],hpF:55,raspPow:3};
+
+</script>
+<script>
+// Fisica basica do R34 para testes do som: motor, embreagem automatica, cambio de 6 marchas, freio.
+// Sem dependencias: pode ser usada no navegador e em testes.
+class Carro{
+  constructor(){
+    this.marchas=[3.827,2.360,1.685,1.312,1.000,0.793]; this.dif=3.545; this.raio=0.325; this.massa=1560;
+    this.Ieng=0.45; this.ef=0.85; this.limite=7900; this.lenta=1000;
+    this.ligado=false; this.partida=0; this.rpm=0; this.v=0; this.marcha=0; this.boost=0;
+    this.troca=0; this.trocaDur=0.22; this.sinc=0; this.corte=false; this.thrEf=0; this.carga=0;
+    this.embreagem='aberta'; this.eventos=[]; this.aviso='';
+  }
+  torque(rpm){ // curva do RB26 (Nm) sem turbo; o turbo multiplica
+    const p=[[0,150],[1000,250],[2000,320],[3000,370],[4500,420],[6000,400],[7000,370],[8000,320]];
+    for(let i=1;i<p.length;i++) if(rpm<=p[i][0]){const a=p[i-1],b=p[i];return a[1]+(b[1]-a[1])*(rpm-a[0])/(b[0]-a[0]);}
+    return 320;
+  }
+  atrito(rpm){return 40+0.02*rpm;}                   // perdas com o pe fora (freio-motor)
+  relacao(m){return this.marchas[m-1]*this.dif;}
+  rpmRoda(m){return m>0? this.v/this.raio*this.relacao(m)*60/(2*Math.PI) : 0;}
+  ligar(){ if(!this.ligado&&this.partida<=0){this.partida=1.0;} }
+  desligar(){ this.ligado=false; this.partida=0; }
+  subir(){ if(this.marcha<6) this.trocar(this.marcha+1); }
+  reduzir(){
+    if(this.marcha>1){
+      const r=this.v/this.raio*this.relacao(this.marcha-1)*60/(2*Math.PI);
+      if(r>this.limite){this.aviso='Giro alto demais para reduzir'; this.avisoT=2; return;}
+      this.trocar(this.marcha-1);
+    } else if(this.marcha===1) this.trocar(0);
+  }
+  neutro(){ this.trocar(0); }
+  trocar(m){
+    if(m===this.marcha) return;
+    if(this.boost>0.3 && this.marcha>0) this.eventos.push({bov:Math.min(1.2,this.boost*1.2)}); // "tiu" so na troca
+    this.marcha=m; this.troca=m>0?this.trocaDur:0; this.embreagem='aberta'; this.aviso='';
+  }
+  passo(dt,ent){ // ent: {acel:0..1, freio:0..1}
+    const acel=ent.acel||0, freio=ent.freio||0, w2rpm=60/(2*Math.PI);
+    if(this.avisoT>0){this.avisoT-=dt; if(this.avisoT<=0)this.aviso='';}
+    // partida
+    if(this.partida>0){ this.partida-=dt; this.rpm=220+30*Math.sin(performance.now()/25);
+      if(this.partida<=0){this.ligado=true; this.rpm=1700;} }
+    // acelerador efetivo: corte na troca, corte de giro, controle de marcha lenta
+    if(this.rpm>this.limite) this.corte=true; else if(this.rpm<this.limite-200) this.corte=false;
+    let thr=this.ligado&&this.troca<=0&&!this.corte? acel:0;
+    const lentaCtl=this.ligado? Math.max(0,Math.min(0.35,(this.lenta-this.rpm)/300)):0;
+    thr=Math.max(thr,lentaCtl);
+    this.thrEf=thr;
+    const Tm=this.ligado? this.torque(this.rpm)*(1+0.9*this.boost):0;
+    const Tmotor=Tm*thr-this.atrito(this.rpm)*(1-thr);
+    // forcas no carro
+    const vv=this.v, arrasto=0.5*1.2*0.75*vv*vv, rol=vv>0.05?0.015*this.massa*9.81:0, fr=freio*this.massa*9.0*(vv>0.05?1:0);
+    const m=this.marcha, rr=m>0?this.rpmRoda(m):0;
+    if(this.troca>0){ this.troca-=dt;
+      if(this.troca<=0&&m>0&&rr>=1000){ this.embreagem='fechada'; this.sinc=0.15; } } // engata casando o giro
+    let Froda=0;
+    if(m===0||this.troca>0){ this.embreagem='aberta'; }
+    else if(this.embreagem!=='fechada'){
+      // embreagem automatica na saida: patina enquanto acelera e fecha quando o giro bate com a roda
+      this.embreagem=acel>0.05?'patinando':'aberta';
+      if(this.embreagem==='patinando'&&rr>=this.rpm-60){ this.embreagem='fechada'; this.sinc=0.12; }
+      if(this.embreagem==='aberta'&&rr>=1100&&rr>=this.rpm-60){ this.embreagem='fechada'; this.sinc=0.15; }
+    } else if(rr<900&&acel<0.05){ this.embreagem='aberta'; }  // evita morrer o motor
+    if(this.embreagem==='fechada'){
+      const G=this.relacao(m)/this.raio, mEf=this.massa+0.3*G*G;
+      Froda=Math.min(Tmotor*G*this.ef, this.massa*9.81*1.05);
+      const a=(Froda-arrasto-rol-fr)/mEf; this.v=Math.max(0,this.v+a*dt);
+      const alvo=this.rpmRoda(m);
+      if(this.sinc>0){ this.sinc-=dt; this.rpm+=(alvo-this.rpm)*Math.min(1,dt/0.05); } else this.rpm=alvo;
+    } else {
+      let Tcarga=0;
+      if(this.embreagem==='patinando'){ // embreagem passa torque ao carro enquanto o motor segura o giro
+        // na saida o motor sobe para ~3800 rpm (pe no fundo) e a embreagem patina segurando esse giro
+        const G=this.relacao(m)/this.raio, alvoSaida=2300+1600*acel;
+        const Tcl=Math.max(0,Math.min(650,(this.rpm-alvoSaida+800)*0.5));
+        Froda=Math.min(Tcl*G*this.ef, this.massa*9.81*1.05); Tcarga=Tcl;
+      }
+      const a=(Froda-arrasto-rol-fr)/this.massa; this.v=Math.max(0,this.v+a*dt);
+      if(this.partida<=0){ const dw=(Tmotor-Tcarga)/this.Ieng*dt; this.rpm=Math.max(0,this.rpm+dw*w2rpm); }
+    }
+    if(!this.ligado&&this.partida<=0) this.rpm=Math.max(0,this.rpm-this.rpm*3*dt-200*dt);
+    // turbo: so enche com carga de verdade (em marcha)
+    const comCarga=this.embreagem!=='aberta'?1:0.15;
+    const alvoB=thr*comCarga*Math.max(0,Math.min(1,(this.rpm-2200)/2600));
+    this.boost+=(alvoB-this.boost)*Math.min(1,dt/(alvoB>this.boost?0.5:0.12));
+    // carga que vai para o som
+    this.carga=this.corte?0:(this.ligado? Math.max(thr, (acel<0.05&&this.rpm<1300)?0.18:0) : 0.03);
+  }
+  som(){ return {rpm:this.rpm, load:this.carga, boost:this.boost, speed:this.v*3.6, starter:this.partida>0?1:0, master:(this.ligado||this.partida>0||this.rpm>150)?1:0}; }
+}
+if(typeof module!=='undefined') module.exports=Carro;
+
+</script>
+<script>
+// ---------- audio: o motor de som roda num AudioWorklet ----------
+function codigoWorklet(){
+  const partes=[bqNew,bqSet,bqPeak,bqRun].map(f=>f.toString());
+  partes.push(EngineDSP.toString(),'const RB26='+JSON.stringify(RB26)+';',`
+  class RB26Proc extends AudioWorkletProcessor{
+    constructor(){super();this.d=new EngineDSP(sampleRate,RB26);
+      this.port.onmessage=e=>{const m=e.data;if(m.set)this.d.set(m.set);if(m.bov)this.d.bovTrig(m.bov);};}
+    process(inp,out){const o=out[0][0];this.d.process(o,o.length);for(let c=1;c<out[0].length;c++)out[0][c].set(o);return true;}
+  }
+  registerProcessor('rb26',RB26Proc);`);
+  return 'data:application/javascript;base64,'+btoa(unescape(encodeURIComponent(partes.join('\n'))));
+}
+let ctx=null,no=null,analisador=null;
+async function iniciarAudio(){
+  if(ctx){ if(ctx.state!=='running') await ctx.resume(); return; }
+  try{ if(navigator.audioSession) navigator.audioSession.type='playback'; }catch(e){} // iPhone: toca mesmo no modo silencioso
+  ctx=new (window.AudioContext||window.webkitAudioContext)({latencyHint:'interactive'});
+  await ctx.audioWorklet.addModule(codigoWorklet());
+  no=new AudioWorkletNode(ctx,'rb26',{outputChannelCount:[2]});
+  const vol=new GainNode(ctx,{gain:0.7}); analisador=new AnalyserNode(ctx,{fftSize:2048});
+  no.connect(vol).connect(analisador).connect(ctx.destination);
+  await ctx.resume();
+}
+// ---------- controles ----------
+const carro=new Carro(), ent={acel:0,freio:0}; window.carro=carro; window.ent=ent;
+const $=id=>document.getElementById(id);
+function segurar(id,campo){
+  const b=$(id);
+  b.addEventListener('pointerdown',e=>{e.preventDefault();b.setPointerCapture(e.pointerId);ent[campo]=1;b.classList.add('ativo');});
+  const soltar=()=>{ent[campo]=0;b.classList.remove('ativo');};
+  b.addEventListener('pointerup',soltar);b.addEventListener('pointercancel',soltar);b.addEventListener('lostpointercapture',soltar);
+}
+segurar('acel','acel'); segurar('freio','freio');
+const toque=(id,fn)=>$(id).addEventListener('pointerdown',e=>{e.preventDefault();fn();});
+toque('subir',()=>carro.subir()); toque('reduzir',()=>carro.reduzir()); toque('neutro',()=>carro.neutro());
+async function ligarDesligar(){
+  await iniciarAudio();
+  if(carro.ligado||carro.partida>0){carro.desligar();} else carro.ligar();
+}
+$('ligar').addEventListener('click',ligarDesligar);
+const teclas={KeyW:'acel',ArrowUp:'acel',KeyS:'freio',ArrowDown:'freio'};
+addEventListener('keydown',e=>{
+  if(e.repeat) {if(teclas[e.code])e.preventDefault();return;}
+  if(teclas[e.code]){ent[teclas[e.code]]=1;e.preventDefault();}
+  else if(e.code==='KeyE') carro.subir(); else if(e.code==='KeyQ') carro.reduzir();
+  else if(e.code==='KeyN') carro.neutro(); else if(e.code==='KeyL') ligarDesligar();
+});
+addEventListener('keyup',e=>{if(teclas[e.code])ent[teclas[e.code]]=0;});
+document.addEventListener('visibilitychange',()=>{ if(!ctx)return; document.hidden?ctx.suspend():ctx.resume(); });
+// ---------- laço principal ----------
+let antes=performance.now();
+function quadro(agora){
+  let dt=Math.min(0.1,(agora-antes)/1000); antes=agora;
+  const sub=Math.max(1,Math.ceil(dt*240)); for(let i=0;i<sub;i++) carro.passo(dt/sub,ent);
+  if(no){ no.port.postMessage({set:carro.som()}); while(carro.eventos.length){no.port.postMessage(carro.eventos.shift());} }
+  else carro.eventos.length=0;
+  // painel
+  $('rpm').innerHTML=Math.round(carro.rpm)+' <small>rpm</small>';
+  $('vel').innerHTML=Math.round(carro.v*3.6)+' <small>km/h</small>';
+  $('marcha').textContent=carro.marcha===0?'N':carro.marcha;
+  $('tac').style.width=Math.min(100,carro.rpm/80)+'%';
+  $('turbo').style.width=Math.round(carro.boost*100)+'%';
+  const ligado=carro.ligado||carro.partida>0;
+  $('ligar').textContent=ligado?'Desligar':'Ligar'; $('ligar').classList.toggle('on',ligado);
+  $('msg').textContent= carro.aviso || (carro.partida>0?'Dando partida...': !carro.ligado?'Toque em Ligar para dar a partida.':
+     carro.marcha===0?'Em neutro: acelere para roncar parado, ou suba para a 1ª.':
+     carro.corte?'Corte de giro!':'');
+  requestAnimationFrame(quadro);
+}
+requestAnimationFrame(quadro);
+window.__nivel=()=>{if(!analisador)return -200;const a=new Float32Array(analisador.fftSize);analisador.getFloatTimeDomainData(a);let s=0;for(const v of a)s+=v*v;return 10*Math.log10(s/a.length+1e-20);};
+</script></body></html>

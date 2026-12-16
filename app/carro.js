@@ -1,0 +1,89 @@
+// Fisica basica do R34 para testes do som: motor, embreagem automatica, cambio de 6 marchas, freio.
+// Sem dependencias: pode ser usada no navegador e em testes.
+class Carro{
+  constructor(){
+    this.marchas=[3.827,2.360,1.685,1.312,1.000,0.793]; this.dif=3.545; this.raio=0.325; this.massa=1560;
+    this.Ieng=0.45; this.ef=0.85; this.limite=7900; this.lenta=1000;
+    this.ligado=false; this.partida=0; this.rpm=0; this.v=0; this.marcha=0; this.boost=0;
+    this.troca=0; this.trocaDur=0.22; this.sinc=0; this.corte=false; this.thrEf=0; this.carga=0;
+    this.embreagem='aberta'; this.eventos=[]; this.aviso='';
+  }
+  torque(rpm){ // curva do RB26 (Nm) sem turbo; o turbo multiplica
+    const p=[[0,150],[1000,250],[2000,320],[3000,370],[4500,420],[6000,400],[7000,370],[8000,320]];
+    for(let i=1;i<p.length;i++) if(rpm<=p[i][0]){const a=p[i-1],b=p[i];return a[1]+(b[1]-a[1])*(rpm-a[0])/(b[0]-a[0]);}
+    return 320;
+  }
+  atrito(rpm){return 40+0.02*rpm;}                   // perdas com o pe fora (freio-motor)
+  relacao(m){return this.marchas[m-1]*this.dif;}
+  rpmRoda(m){return m>0? this.v/this.raio*this.relacao(m)*60/(2*Math.PI) : 0;}
+  ligar(){ if(!this.ligado&&this.partida<=0){this.partida=1.0;} }
+  desligar(){ this.ligado=false; this.partida=0; }
+  subir(){ if(this.marcha<6) this.trocar(this.marcha+1); }
+  reduzir(){
+    if(this.marcha>1){
+      const r=this.v/this.raio*this.relacao(this.marcha-1)*60/(2*Math.PI);
+      if(r>this.limite){this.aviso='Giro alto demais para reduzir'; this.avisoT=2; return;}
+      this.trocar(this.marcha-1);
+    } else if(this.marcha===1) this.trocar(0);
+  }
+  neutro(){ this.trocar(0); }
+  trocar(m){
+    if(m===this.marcha) return;
+    if(this.boost>0.3 && this.marcha>0) this.eventos.push({bov:Math.min(1.2,this.boost*1.2)}); // "tiu" so na troca
+    this.marcha=m; this.troca=m>0?this.trocaDur:0; this.embreagem='aberta'; this.aviso='';
+  }
+  passo(dt,ent){ // ent: {acel:0..1, freio:0..1}
+    const acel=ent.acel||0, freio=ent.freio||0, w2rpm=60/(2*Math.PI);
+    if(this.avisoT>0){this.avisoT-=dt; if(this.avisoT<=0)this.aviso='';}
+    // partida
+    if(this.partida>0){ this.partida-=dt; this.rpm=220+30*Math.sin(performance.now()/25);
+      if(this.partida<=0){this.ligado=true; this.rpm=1700;} }
+    // acelerador efetivo: corte na troca, corte de giro, controle de marcha lenta
+    if(this.rpm>this.limite) this.corte=true; else if(this.rpm<this.limite-200) this.corte=false;
+    let thr=this.ligado&&this.troca<=0&&!this.corte? acel:0;
+    const lentaCtl=this.ligado? Math.max(0,Math.min(0.35,(this.lenta-this.rpm)/300)):0;
+    thr=Math.max(thr,lentaCtl);
+    this.thrEf=thr;
+    const Tm=this.ligado? this.torque(this.rpm)*(1+0.9*this.boost):0;
+    const Tmotor=Tm*thr-this.atrito(this.rpm)*(1-thr);
+    // forcas no carro
+    const vv=this.v, arrasto=0.5*1.2*0.75*vv*vv, rol=vv>0.05?0.015*this.massa*9.81:0, fr=freio*this.massa*9.0*(vv>0.05?1:0);
+    const m=this.marcha, rr=m>0?this.rpmRoda(m):0;
+    if(this.troca>0){ this.troca-=dt;
+      if(this.troca<=0&&m>0&&rr>=1000){ this.embreagem='fechada'; this.sinc=0.15; } } // engata casando o giro
+    let Froda=0;
+    if(m===0||this.troca>0){ this.embreagem='aberta'; }
+    else if(this.embreagem!=='fechada'){
+      // embreagem automatica na saida: patina enquanto acelera e fecha quando o giro bate com a roda
+      this.embreagem=acel>0.05?'patinando':'aberta';
+      if(this.embreagem==='patinando'&&rr>=this.rpm-60){ this.embreagem='fechada'; this.sinc=0.12; }
+      if(this.embreagem==='aberta'&&rr>=1100&&rr>=this.rpm-60){ this.embreagem='fechada'; this.sinc=0.15; }
+    } else if(rr<900&&acel<0.05){ this.embreagem='aberta'; }  // evita morrer o motor
+    if(this.embreagem==='fechada'){
+      const G=this.relacao(m)/this.raio, mEf=this.massa+0.3*G*G;
+      Froda=Math.min(Tmotor*G*this.ef, this.massa*9.81*1.05);
+      const a=(Froda-arrasto-rol-fr)/mEf; this.v=Math.max(0,this.v+a*dt);
+      const alvo=this.rpmRoda(m);
+      if(this.sinc>0){ this.sinc-=dt; this.rpm+=(alvo-this.rpm)*Math.min(1,dt/0.05); } else this.rpm=alvo;
+    } else {
+      let Tcarga=0;
+      if(this.embreagem==='patinando'){ // embreagem passa torque ao carro enquanto o motor segura o giro
+        // na saida o motor sobe para ~3800 rpm (pe no fundo) e a embreagem patina segurando esse giro
+        const G=this.relacao(m)/this.raio, alvoSaida=2300+1600*acel;
+        const Tcl=Math.max(0,Math.min(650,(this.rpm-alvoSaida+800)*0.5));
+        Froda=Math.min(Tcl*G*this.ef, this.massa*9.81*1.05); Tcarga=Tcl;
+      }
+      const a=(Froda-arrasto-rol-fr)/this.massa; this.v=Math.max(0,this.v+a*dt);
+      if(this.partida<=0){ const dw=(Tmotor-Tcarga)/this.Ieng*dt; this.rpm=Math.max(0,this.rpm+dw*w2rpm); }
+    }
+    if(!this.ligado&&this.partida<=0) this.rpm=Math.max(0,this.rpm-this.rpm*3*dt-200*dt);
+    // turbo: so enche com carga de verdade (em marcha)
+    const comCarga=this.embreagem!=='aberta'?1:0.15;
+    const alvoB=thr*comCarga*Math.max(0,Math.min(1,(this.rpm-2200)/2600));
+    this.boost+=(alvoB-this.boost)*Math.min(1,dt/(alvoB>this.boost?0.5:0.12));
+    // carga que vai para o som
+    this.carga=this.corte?0:(this.ligado? Math.max(thr, (acel<0.05&&this.rpm<1300)?0.18:0) : 0.03);
+  }
+  som(){ return {rpm:this.rpm, load:this.carga, boost:this.boost, speed:this.v*3.6, starter:this.partida>0?1:0, master:(this.ligado||this.partida>0||this.rpm>150)?1:0}; }
+}
+if(typeof module!=='undefined') module.exports=Carro;

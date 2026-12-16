@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>R34 RB26 - teste de som</title>
+<style>
+ *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+ html,body{margin:0;height:100%;background:#0d0f14;color:#e8ecf2;font-family:system-ui,-apple-system,sans-serif;
+   user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;overscroll-behavior:none}
+ body{display:flex;flex-direction:column;padding:max(12px,env(safe-area-inset-top)) 14px max(14px,env(safe-area-inset-bottom));gap:12px}
+ header{display:flex;justify-content:space-between;align-items:center}
+ h1{font-size:16px;margin:0;color:#8fa3c0;font-weight:600}
+ button{font:inherit;border:0;border-radius:14px;color:#fff;touch-action:none;cursor:pointer}
+ #ligar{background:#1f8f4e;padding:10px 18px;font-size:16px;font-weight:700}
+ #ligar.on{background:#8f1f2a}
+ .painel{background:#161a22;border-radius:18px;padding:14px 16px;display:flex;flex-direction:column;gap:10px}
+ .linha{display:flex;justify-content:space-between;align-items:flex-end}
+ #rpm{font-size:44px;font-weight:800;font-variant-numeric:tabular-nums;line-height:1}
+ #rpm small,#vel small{font-size:14px;color:#8fa3c0;font-weight:500}
+ #marcha{font-size:64px;font-weight:900;line-height:1;color:#ffcc33;min-width:60px;text-align:center}
+ #vel{font-size:30px;font-weight:800;font-variant-numeric:tabular-nums;text-align:right;line-height:1}
+ .barra{position:relative;height:18px;background:#0b0d12;border-radius:9px;overflow:hidden}
+ .barra i{position:absolute;left:0;top:0;bottom:0;width:0;background:linear-gradient(90deg,#2a7bf4,#28c76f 55%,#ffcc33 80%,#ff3b3b)}
+ .barra .red{position:absolute;right:0;top:0;bottom:0;width:12.5%;background:rgba(255,59,59,.25)}
+ .mini{height:8px}.mini i{background:#5ac8fa}
+ .rot{display:flex;justify-content:space-between;font-size:11px;color:#6c7a90}
+ #msg{min-height:18px;font-size:13px;color:#ffb020;text-align:center}
+ .cambio{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px}
+ .cambio button{background:#2a3242;padding:16px 0;font-size:18px;font-weight:700}
+ .pedais{display:grid;grid-template-columns:1fr 1.3fr;gap:12px;flex:1;min-height:150px}
+ .pedais button{font-size:20px;font-weight:800;letter-spacing:.5px}
+ #freio{background:#5a2330}#acel{background:#22513a}
+ button.ativo{filter:brightness(1.7);transform:scale(.98)}
+ button:disabled{opacity:.35}
+ .dica{font-size:11px;color:#6c7a90;text-align:center}
+</style></head><body>
+<header><h1>Skyline R34 · RB26 · teste de som</h1><button id="ligar">Ligar</button></header>
+<div class="painel">
+  <div class="linha">
+    <div id="rpm">0 <small>rpm</small></div>
+    <div id="marcha">N</div>
+    <div id="vel">0 <small>km/h</small></div>
+  </div>
+  <div class="barra"><div class="red"></div><i id="tac"></i></div>
+  <div class="rot"><span>0</span><span>2</span><span>4</span><span>6</span><span>8 ×1000</span></div>
+  <div class="rot"><span>turbo</span><span></span></div>
+  <div class="barra mini"><i id="turbo"></i></div>
+</div>
+<div id="msg">Toque em <b>Ligar</b> para dar a partida.</div>
+<div class="cambio">
+  <button id="reduzir">▼ Reduzir</button>
+  <button id="neutro">N</button>
+  <button id="subir">Subir ▲</button>
+</div>
+<div class="pedais">
+  <button id="freio">FREIO</button>
+  <button id="acel">ACELERADOR</button>
+</div>
+<div class="dica">Teclado: W/↑ acelera · S/↓ freia · E sobe marcha · Q reduz · N neutro · L liga/desliga</div>
+
+<script src="../motor/dsp.js"></script>
+<script src="../motor/perfil_rb26.js"></script>
+<script src="carro.js"></script>
+<script>
+// ---------- audio: o motor de som roda num AudioWorklet ----------
+function codigoWorklet(){
+  const partes=[bqNew,bqSet,bqPeak,bqRun].map(f=>f.toString());
+  partes.push(EngineDSP.toString(),'const RB26='+JSON.stringify(RB26)+';',`
+  class RB26Proc extends AudioWorkletProcessor{
+    constructor(){super();this.d=new EngineDSP(sampleRate,RB26);
+      this.port.onmessage=e=>{const m=e.data;if(m.set)this.d.set(m.set);if(m.bov)this.d.bovTrig(m.bov);};}
+    process(inp,out){const o=out[0][0];this.d.process(o,o.length);for(let c=1;c<out[0].length;c++)out[0][c].set(o);return true;}
+  }
+  registerProcessor('rb26',RB26Proc);`);
+  return 'data:application/javascript;base64,'+btoa(unescape(encodeURIComponent(partes.join('\n'))));
+}
+let ctx=null,no=null,analisador=null;
+async function iniciarAudio(){
+  if(ctx){ if(ctx.state!=='running') await ctx.resume(); return; }
+  try{ if(navigator.audioSession) navigator.audioSession.type='playback'; }catch(e){} // iPhone: toca mesmo no modo silencioso
+  ctx=new (window.AudioContext||window.webkitAudioContext)({latencyHint:'interactive'});
+  await ctx.audioWorklet.addModule(codigoWorklet());
+  no=new AudioWorkletNode(ctx,'rb26',{outputChannelCount:[2]});
+  const vol=new GainNode(ctx,{gain:0.7}); analisador=new AnalyserNode(ctx,{fftSize:2048});
+  no.connect(vol).connect(analisador).connect(ctx.destination);
+  await ctx.resume();
+}
+// ---------- controles ----------
+const carro=new Carro(), ent={acel:0,freio:0}; window.carro=carro; window.ent=ent;
+const $=id=>document.getElementById(id);
+function segurar(id,campo){
+  const b=$(id);
+  b.addEventListener('pointerdown',e=>{e.preventDefault();b.setPointerCapture(e.pointerId);ent[campo]=1;b.classList.add('ativo');});
+  const soltar=()=>{ent[campo]=0;b.classList.remove('ativo');};
+  b.addEventListener('pointerup',soltar);b.addEventListener('pointercancel',soltar);b.addEventListener('lostpointercapture',soltar);
+}
+segurar('acel','acel'); segurar('freio','freio');
+const toque=(id,fn)=>$(id).addEventListener('pointerdown',e=>{e.preventDefault();fn();});
+toque('subir',()=>carro.subir()); toque('reduzir',()=>carro.reduzir()); toque('neutro',()=>carro.neutro());
+async function ligarDesligar(){
+  await iniciarAudio();
+  if(carro.ligado||carro.partida>0){carro.desligar();} else carro.ligar();
+}
+$('ligar').addEventListener('click',ligarDesligar);
+const teclas={KeyW:'acel',ArrowUp:'acel',KeyS:'freio',ArrowDown:'freio'};
+addEventListener('keydown',e=>{
+  if(e.repeat) {if(teclas[e.code])e.preventDefault();return;}
+  if(teclas[e.code]){ent[teclas[e.code]]=1;e.preventDefault();}
+  else if(e.code==='KeyE') carro.subir(); else if(e.code==='KeyQ') carro.reduzir();
+  else if(e.code==='KeyN') carro.neutro(); else if(e.code==='KeyL') ligarDesligar();
+});
+addEventListener('keyup',e=>{if(teclas[e.code])ent[teclas[e.code]]=0;});
+document.addEventListener('visibilitychange',()=>{ if(!ctx)return; document.hidden?ctx.suspend():ctx.resume(); });
+// ---------- laço principal ----------
+let antes=performance.now();
+function quadro(agora){
+  let dt=Math.min(0.1,(agora-antes)/1000); antes=agora;
+  const sub=Math.max(1,Math.ceil(dt*240)); for(let i=0;i<sub;i++) carro.passo(dt/sub,ent);
+  if(no){ no.port.postMessage({set:carro.som()}); while(carro.eventos.length){no.port.postMessage(carro.eventos.shift());} }
+  else carro.eventos.length=0;
+  // painel
+  $('rpm').innerHTML=Math.round(carro.rpm)+' <small>rpm</small>';
+  $('vel').innerHTML=Math.round(carro.v*3.6)+' <small>km/h</small>';
+  $('marcha').textContent=carro.marcha===0?'N':carro.marcha;
+  $('tac').style.width=Math.min(100,carro.rpm/80)+'%';
+  $('turbo').style.width=Math.round(carro.boost*100)+'%';
+  const ligado=carro.ligado||carro.partida>0;
+  $('ligar').textContent=ligado?'Desligar':'Ligar'; $('ligar').classList.toggle('on',ligado);
+  $('msg').textContent= carro.aviso || (carro.partida>0?'Dando partida...': !carro.ligado?'Toque em Ligar para dar a partida.':
+     carro.marcha===0?'Em neutro: acelere para roncar parado, ou suba para a 1ª.':
+     carro.corte?'Corte de giro!':'');
+  requestAnimationFrame(quadro);
+}
+requestAnimationFrame(quadro);
+window.__nivel=()=>{if(!analisador)return -200;const a=new Float32Array(analisador.fftSize);analisador.getFloatTimeDomainData(a);let s=0;for(const v of a)s+=v*v;return 10*Math.log10(s/a.length+1e-20);};
+</script></body></html>
