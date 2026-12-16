@@ -24,8 +24,8 @@ Abra o `app/RB26_app.html` no navegador.
 |---|---|---|
 | Ligar ou desligar | **Ligar** | `L` |
 | Acelerar | Segure **ACELERADOR** | `W` / `↑` |
-| Frear | Segure **FREIO** | `S` / `↓` |
-| Subir marcha | **Subir ▲** | `E` |
+| Frear | Segure **FREIO** (em cima, à direita) | `S` / `↓` |
+| Subir marcha | **SUBIR MARCHA ▲** (botão grande à esquerda) | `E` |
 | Reduzir marcha | **▼ Reduzir** | `Q` |
 | Neutro | **N** | `N` |
 
