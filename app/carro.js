@@ -7,6 +7,9 @@ class Carro{
     this.ligado=false; this.partida=0; this.rpm=0; this.v=0; this.marcha=0; this.boost=0;
     this.troca=0; this.trocaDur=0.32; this.sinc=0; this.corte=false; this.thrEf=0; this.carga=0;
     this.embreagem='aberta'; this.eventos=[]; this.aviso=''; this.acelAnt=0; this.bovEspera=0;
+    this.cargaTroca=0.55; this.quedaTroca=0.05; // som durante a troca com o pe no fundo: o ronco continua (como no filme)
+    // espirro curto x longo: se o pe volta enquanto o espirro toca (troca rapida), a valvula fecha e o espirro e cortado
+    this.espT=-1; this.espCortado=false; this.espMin=0.15; this.espDur=0.5; this.espCorteAntes=0.04;
   }
   torque(rpm){ // curva do RB26 (Nm) sem turbo; o turbo multiplica
     const p=[[0,150],[1000,250],[2000,320],[3000,370],[4500,420],[6000,400],[7000,370],[8000,320]];
@@ -29,15 +32,18 @@ class Carro{
   neutro(){ this.trocar(0); }
   trocar(m){
     if(m===this.marcha) return;
-    if(this.marcha>0) this.espirro(); // "tiu" na troca de marcha
+    if(this.marcha>0) this.espirro(); // espirro na troca de marcha (curto se o pe estiver no fundo)
     this.marcha=m; this.troca=m>0?this.trocaDur:0; this.embreagem='aberta'; this.aviso='';
   }
   espirro(){ // valvula de alivio: so com turbo cheio, e no maximo um por vez
-    if(this.boost>0.3 && this.bovEspera<=0){ this.eventos.push({bov:Math.min(1.2,this.boost*1.2)}); this.bovEspera=0.6; }
+    if(this.boost>0.3 && this.bovEspera<=0){ this.eventos.push({bov:Math.min(1.2,this.boost*1.2)}); this.bovEspera=0.6; this.espT=0; this.espCortado=false; }
   }
   passo(dt,ent){ // ent: {acel:0..1, freio:0..1}
     const acel=ent.acel||0, freio=ent.freio||0, w2rpm=60/(2*Math.PI);
     if(this.bovEspera>0) this.bovEspera-=dt;
+    if(this.espT>=0){ this.espT+=dt;
+      if(this.espT>this.espDur) this.espT=-1;
+      else if(!this.espCortado && acel>0.5 && this.espT>=this.espMin && this.troca<=this.espCorteAntes){ this.eventos.push({bovCut:1}); this.espCortado=true; } }
     // tirou o pe do acelerador com turbo cheio (em marcha): tambem da o "tiu"
     if(this.acelAnt>0.5 && acel<0.2 && this.marcha>0 && this.troca<=0) this.espirro();
     this.acelAnt=acel;
@@ -90,6 +96,8 @@ class Carro{
     this.boost+=(alvoB-this.boost)*Math.min(1,dt/(alvoB>this.boost?0.5:0.12));
     // carga que vai para o som
     this.carga=this.corte?0:(this.ligado? Math.max(thr, (acel<0.05&&this.rpm<1300)?0.18:0) : 0.03);
+    // troca com o pe no fundo: o motor nao fica mudo; so uma queda curta no instante do "tsiu"
+    if(this.ligado&&this.troca>0&&m>0&&acel>0.5) this.carga=(this.trocaDur-this.troca)<this.quedaTroca?0.05:this.cargaTroca;
   }
   som(){ return {rpm:this.rpm, load:this.carga, boost:this.boost, speed:this.v*3.6, starter:this.partida>0?1:0, master:(this.ligado||this.partida>0||this.rpm>150)?1:0}; }
 }

@@ -58,6 +58,7 @@
 <div class="dica">Teclado: W/↑ acelera · S/↓ freia · E sobe marcha · Q reduz · N neutro · L liga/desliga</div>
 
 <script src="../motor/dsp.js"></script>
+<script src="../motor/espirro_rb26.js"></script>
 <script src="../motor/perfil_rb26.js"></script>
 <script src="carro.js"></script>
 <script>
@@ -67,7 +68,7 @@ function codigoWorklet(){
   partes.push(EngineDSP.toString(),'const RB26='+JSON.stringify(RB26)+';',`
   class RB26Proc extends AudioWorkletProcessor{
     constructor(){super();this.d=new EngineDSP(sampleRate,RB26);
-      this.port.onmessage=e=>{const m=e.data;if(m.set)this.d.set(m.set);if(m.bov)this.d.bovTrig(m.bov);};}
+      this.port.onmessage=e=>{const m=e.data;if(m.set)this.d.set(m.set);if(m.bov)this.d.bovTrig(m.bov);if(m.bovCut)this.d.bovCut();};}
     process(inp,out){const o=out[0][0];this.d.process(o,o.length);for(let c=1;c<out[0].length;c++)out[0][c].set(o);return true;}
   }
   registerProcessor('rb26',RB26Proc);`);

@@ -16,7 +16,7 @@ RUN="""(spec)=>{
 def render(frames,fps,over=None):
     with sync_playwright() as p:
         b=p.chromium.launch(); pg=b.new_page(); pg.goto('about:blank')
-        for f,exp in (('dsp.js','window.EngineDSP=EngineDSP;'),('perfil_rb26.js','window.RB26=RB26;')):
+        for f,exp in (('dsp.js','window.EngineDSP=EngineDSP;'),('espirro_rb26.js','window.RB26_ESPIRRO=RB26_ESPIRRO;'),('perfil_rb26.js','window.RB26=RB26;')):
             pg.add_script_tag(content=open(os.path.join(MOTOR,f),encoding='utf-8').read()+'\n'+exp)
         b64=pg.evaluate(RUN,{'frames':frames,'fps':fps,'over':over or {}}); b.close()
     return np.frombuffer(base64.b64decode(b64),dtype=np.int16).astype(np.float32)/32768

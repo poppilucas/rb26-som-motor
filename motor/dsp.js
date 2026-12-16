@@ -24,12 +24,22 @@ class EngineDSP{
     this.dcx=0;this.dcy=0;this.dcR=1-2*Math.PI*25/sr;
     this.muf=bqNew();this.bsF=bqNew();this.dryF=bqNew();this.inF=bqNew();this.hsF=bqNew();this.hsF3=bqNew();this.hsF2=bqNew();this.bvF=bqNew();this.bvF2=bqNew();this.wdF=bqNew();
     this.pop=0;this.popA=0;this.popD=Math.exp(-1/(.006*sr));
-    this.bv2=0;this.bvT=9;this.bvS=0;this.chPh=0;this.chPh2=0;this.chPh3=0;this.bvLo=bqNew();this.bvLo2=bqNew();this.bvLo3=bqNew();this.bvLo4=bqNew();this.bvHi=bqNew();this.bov=0;this.bovA=0;this.bovD=Math.exp(-1/(P.bovTau*sr));this.bovK=k(.015);
+    this.bv2=0;this.bvT=9;this.bvS=0;this.chPh=0;this.chPh2=0;this.chPh3=0;this.twPh=0;this.vPh=0;this.sdPh=0;this.sdPh2=0;this.sdG=1;this.sdKill=Math.exp(-1/(0.2*sr));this.vF=bqNew();if(P.vAmp)bqSet(this.vF,1,P.vFc||900,P.vQ||0.8,sr);this.twEnv=0;this.twK=k(.03);this.bvLo=bqNew();this.bvLo2=bqNew();this.bvLo3=bqNew();this.bvLo4=bqNew();this.bvHi=bqNew();this.bov=0;this.bovA=0;this.bovD=Math.exp(-1/(P.bovTau*sr));this.bovK=k(.015);
     this.eqF=(P.eq||[]).map(e=>{const f=bqNew();bqPeak(f,e[0],e[1],e[2],sr);return f;});this.hpF=bqNew();if(P.hpF)bqSet(this.hpF,2,P.hpF,0.7,sr);
     this.wh=0;this.wh2=0;this.st=0;this.road=0;this.road2=0;
-    this.tbF=bqNew();this.tbL=bqNew();this.tbN=0;if(P.tbAmp){bqSet(this.tbF,1,P.tbF0,P.tbQ,sr);bqSet(this.tbL,0,P.tbLP||3000,0.7,sr);}
+    this.esp=P.esp&&P.esp.b64?EngineDSP.b64i16(P.esp.b64,P.esp.pico||1):null;this.espRate=P.esp?(P.esp.sr||48000)/sr:1;this.espPos=1e9;this.espG=0;this.espCut=-1;
+    this.spH=bqNew();this.spH2=bqNew();this.spL=bqNew();this.spL2=bqNew();this.spP=bqNew();this.spEnv=0;this.spKa=k(P.spAtk||0.08);this.spKr=k(P.spRel||0.03);
+    if(P.spAmp){bqSet(this.spH,2,P.spHP||1300,0.7,sr);bqSet(this.spH2,2,P.spHP||1300,0.7,sr);bqSet(this.spL,0,P.spLP||9000,0.7,sr);bqSet(this.spL2,0,P.spLP2||13000,0.7,sr);}
+    this.tbF=bqNew();this.tbL=bqNew();this.tbN=0;this.tsH=bqNew();this.tsH2=bqNew();this.tsL=bqNew();if(P.tsAmp){bqSet(this.tsH,2,P.tsHP||3000,0.7,sr);bqSet(this.tsH2,2,P.tsHP||3000,0.7,sr);bqSet(this.tsL,0,P.tsLP||9000,0.7,sr);}if(P.tbAmp){bqSet(this.tbF,1,P.tbF0,P.tbQ,sr);bqSet(this.tbL,0,P.tbLP||3000,0.7,sr);}
   }
   set(v){Object.assign(this.tgt,v);}
+  static b64i16(s,pico){ // base64 -> int16 little-endian -> Float32 (escala: pico)
+    const T='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/',L=new Uint8Array(128);for(let i=0;i<64;i++)L[T.charCodeAt(i)]=i;
+    let n=s.length;while(n>0&&s[n-1]==='=')n--;const by=new Uint8Array((n*3)>>2);let j=0;
+    for(let i=0;i<n;i+=4){const v=(L[s.charCodeAt(i)]<<18)|(L[s.charCodeAt(i+1)]<<12)|((i+2<n?L[s.charCodeAt(i+2)]:0)<<6)|(i+3<n?L[s.charCodeAt(i+3)]:0);
+      if(j<by.length)by[j++]=(v>>16)&255;if(j<by.length)by[j++]=(v>>8)&255;if(j<by.length)by[j++]=v&255;}
+    const o=new Float32Array(by.length>>1);for(let k=0;k<o.length;k++){let x=by[2*k]|(by[2*k+1]<<8);if(x>32767)x-=65536;o[k]=x/32767*pico;}return o;}
+  bovCut(){ if(this.esp&&this.espPos<this.esp.length&&this.espCut<0)this.espCut=0; } // acelerador voltou: a valvula fecha, espirro curto
   chVoz(fq,nz){ // voz do "tiu": fundamental + harmonicos, segunda voz desafinada e sub-oitava
     const P=this.P,TAU=2*Math.PI,isr=this.isr;
     this.chPh+=fq*(1+0.004*nz)*isr; if(this.chPh>=1)this.chPh-=1;
@@ -38,7 +48,11 @@ class EngineDSP{
     const H2=P.chH2!=null?P.chH2:0.12, H3=P.chH3||0, a=TAU*this.chPh, b=TAU*this.chPh2;
     return Math.sin(a)+H2*Math.sin(2*a)+H3*Math.sin(3*a)+(P.chDet||0)*(Math.sin(b)+H2*Math.sin(2*b)+H3*Math.sin(3*b))+(P.chSub||0)*Math.sin(TAU*this.chPh3);
   }
-  bovTrig(s){if(this.P.bovMode===2){this.bvS=s;this.bvT=-this.P.chDelay;}else{this.bov=Math.max(this.bov,s);this.bovA=0;}}
+  bovTrig(s){if(this.esp){this.espPos=0;this.espG=s*(this.P.espAmp||1);this.espCut=-1;}
+    if(this.P.bovMode===2){this.bvS=s;this.bvT=-this.P.chDelay;this.sdG=1;
+      // ecos: o mesmo espirro repetido mais baixo ("tsiu tsiu tsiu"); bovEco=[[atraso s, volume], ...]
+      this.ecoQ=(this.P.bovEco||[]).map(e=>({t:e[0],s:s*e[1]}));this.ecoT=0;}
+    else{this.bov=Math.max(this.bov,s);this.bovA=0;}}
   process(out,n){
     const P=this.P,c=this.cur,t=this.tgt,k=this.k,sr=this.sr,isr=this.isr,TAU=2*Math.PI;
     bqSet(this.dryF,0,P.dryF,0.7,sr);if(P.bass)bqSet(this.bsF,0,P.bassF||140,0.9,sr);bqSet(this.muf,0,P.toneBase+P.toneLoad*c.load+P.toneRpm*c.rpm,.8,sr);
@@ -47,6 +61,7 @@ class EngineDSP{
     bqSet(this.hsF,1,P.hissF,0.7,sr);bqSet(this.hsF3,1,P.hissF2,0.9,sr); bqSet(this.hsF2,1,P.raspF,1.2,sr);
     bqSet(this.bvF,1,P.bovF,P.bovQ,sr);bqSet(this.bvLo,1,P.bvLoF,1.1,sr);bqSet(this.bvLo2,0,P.bvLoF*1.5,0.7,sr);bqSet(this.bvLo3,2,P.bvLoHP,0.7,sr);bqSet(this.bvLo4,0,P.bvLoF*1.5,0.7,sr);bqSet(this.bvHi,1,P.bvHiF,1.0,sr); bqSet(this.bvF2,2,700,0.7,sr);
     bqSet(this.wdF,1,(P.windF0!=null?P.windF0:500)+c.speed*(P.windK!=null?P.windK:9),.6,sr);
+    if(P.spAmp)bqPeak(this.spP,(P.spF0||3000)+((P.spF1||5000)-(P.spF0||3000))*c.boost,P.spQ||1.0,P.spPk||0,sr);
     const roadK=1-Math.exp(-TAU*(90+c.speed*5)/sr), rpmN=Math.min(1.2,c.rpm/P.redline);
     for(let i=0;i<n;i++){
       for(const key in k) c[key]+=(t[key]-c[key])*k[key];
@@ -84,11 +99,27 @@ class EngineDSP{
       this.wh+=wf*isr;if(this.wh>=1)this.wh-=1;
       s+=Math.sin(TAU*this.wh)*b*b*P.whAmp;
       s+=(bqRun(this.hsF,n2)*P.hiss+bqRun(this.hsF3,n3)*P.hiss2)*Math.pow(b,P.hissPow);
+      if(P.twAmp){ // assobio da turbina (~11 kHz): so no fim da marcha, com turbo cheio; corta no espirro
+        const sm=x=>x<=0?0:x>=1?1:x*x*(3-2*x), xr=(rpm-P.twR0)/(P.twR1-P.twR0);
+        const g=sm(xr)*sm((b-P.twB0)/(1-P.twB0))*Math.min(1,load*1.25)*(this.bvT<0.5?0:1);
+        this.twEnv+=(g-this.twEnv)*this.twK;
+        if(this.twEnv>1e-4){this.twPh+=(P.twF0+(P.twF1-P.twF0)*Math.min(1,Math.max(0,xr)))*(1+0.002*n2)*isr; if(this.twPh>=1)this.twPh-=1;
+          s+=Math.sin(TAU*this.twPh)*this.twEnv*P.twAmp;}
+      }
+      if(P.spAmp){ // turbina enchendo: ar largo 1.3-12 kHz que cresce com giro e pressao perto da troca; some no espirro
+        const sm=x=>x<=0?0:x>=1?1:x*x*(3-2*x);
+        const g=sm((rpm-P.spR0)/(P.spR1-P.spR0))*Math.pow(Math.max(0,b),P.spBp||2)*Math.min(1,load*1.25)*(this.bvT<(P.spCut||0.5)?0:1);
+        this.spEnv+=(g-this.spEnv)*(g>this.spEnv?this.spKa:this.spKr);
+        if(this.spEnv>1e-4){let v=bqRun(this.spH2,bqRun(this.spH,Math.random()*2-1)); v=bqRun(this.spP,bqRun(this.spL2,bqRun(this.spL,v))); s+=v*this.spEnv*P.spAmp;}
+      }
       if(this.bov>1e-4){this.bovA+=(1-this.bovA)*this.bovK;
         const fl=1+P.bovFlutter*Math.sin(TAU*this.theta*3);
         s+=bqRun(this.bvF2,bqRun(this.bvF,n2))*this.bov*this.bovA*P.bovAmp*fl;this.bov*=this.bovD;}
-      if(P.bovMode===2&&this.bvT<1.5){
+      if(this.ecoQ&&this.ecoQ.length){this.ecoT+=isr; if(this.ecoT>=this.ecoQ[0].t){const e=this.ecoQ.shift();this.bvS=e.s;this.bvT=-P.chDelay;}}
+      if(P.bovMode===2&&this.bvT<(P.bovLen||1.5)){
         const T=this.bvT; this.bvT+=isr;
+        const Th=T+P.chDelay;
+        if(Th>=0){
         // 1) "tiu" principal (desliza de chHi para chLo, com a "quebra" no meio) + repeticoes mais baixas
         let vf=0,venv=0; // uma voz so: o principal tem prioridade se houver sobreposicao
         if(T>=0&&T<P.chLen){
@@ -102,20 +133,48 @@ class EngineDSP{
         const tone=venv>0?this.chVoz(vf,n3)*venv:0;
         s+=tone*this.bvS*P.chAmp;
         // 2) ar da turbina: ruido em faixa media que "desce" (gira mais devagar) e some
-        const Th=T+P.chDelay, atk=Math.min(1,Th/(P.tbAtk||0.015));
+        const atk=Math.min(1,Th/(P.tbAtk||0.015));
         if(P.tbAmp){
           if((this.tbN++&15)===0){const fc=P.tbF1+(P.tbF0-P.tbF1)*Math.exp(-Th/P.tbFTau); bqSet(this.tbF,1,fc,P.tbQ,sr);}
           const dt=Th<P.tbHold?1:Math.exp(-(Th-P.tbHold)/P.tbTau);
           s+=bqRun(this.tbL,bqRun(this.tbF,n1))*dt*atk*P.tbAmp*this.bvS;
         }
+        // 4) turbina desacelerando ("siuuu"): assobio que desce em curva (f0/(1+t/T)) e some; segunda turbina opcional
+        if(P.sdAmp){
+          if(c.load>0.6)this.sdG*=this.sdKill; // voltou a acelerar: a turbina enche de novo e o assobio some
+          const u=Th, at=P.sdAtk||0.03, e1=Math.min(1,u/at)*(u<P.sdHold?1:Math.exp(-(u-P.sdHold)/P.sdFade))*this.sdG;
+          if(e1>1e-4){this.sdPh+=P.sdF0/(1+u/P.sdT)*(1+0.0015*n1)*isr; if(this.sdPh>=1)this.sdPh-=1; s+=Math.sin(TAU*this.sdPh)*e1*P.sdAmp*this.bvS;}
+          if(P.sd2Amp){const u2=u-P.sd2Delay; if(u2>=0){const e2=Math.min(1,u2/0.15)*(u2<P.sd2Hold?1:Math.exp(-(u2-P.sd2Hold)/P.sdFade))*this.sdG;
+            if(e2>1e-4){this.sdPh2+=P.sd2F0/(1+u2/P.sd2T)*(1+0.0015*n2)*isr; if(this.sdPh2>=1)this.sdPh2-=1; s+=Math.sin(TAU*this.sdPh2)*e2*P.sd2Amp*this.bvS;}}}
+        }
+        // 2b) "V": sopro grave com zumbido que abre o espirro (vem antes do "s")
+        if(P.vAmp&&Th<P.vLen+0.06){
+          const e=Math.min(1,Th/(P.vAtk||0.005))*(Th<P.vLen?1:Math.exp(-(Th-P.vLen)/0.015));
+          this.vPh+=P.vBuzz*isr; if(this.vPh>=1)this.vPh-=1;
+          const bz=Math.max(0,Math.sin(TAU*this.vPh));
+          s+=(bqRun(this.vF,n2)*(0.35+0.65*bz)+(bz-0.318)*(P.vVoice||0))*e*P.vAmp*this.bvS;
+        }
+        // 3) "ts": sopro agudo e curto que abre o "tiu" (entra um pouco antes do tom)
+        if(P.tsAmp){
+          const ta=P.tsAtk||0.004, env=u=>u<0?0:Math.min(1,u/ta)*(u<P.tsHold?1:Math.exp(-(u-P.tsHold)/P.tsTau));
+          let e=env(Th-(P.tsStart||0));
+          if(P.tsRep&&P.chRep) for(const r of P.chRep) e+=env(T-r[0]+0.015)*r[1]*P.tsRep; // "ts" tambem nos "tiu" baixinhos
+          s+=bqRun(this.tsL,bqRun(this.tsH2,bqRun(this.tsH,n3)))*e*P.tsAmp*this.bvS;
+        }
         const dl=Th<P.bvHold?1:Math.exp(-(Th-P.bvHold)/P.bvLoTau), dh=Math.exp(-Th/P.bvHiTau);
         s+=(bqRun(this.bvLo4,bqRun(this.bvLo3,bqRun(this.bvLo2,bqRun(this.bvLo,n2))))*dl*P.bvLoAmp+bqRun(this.bvHi,n3)*dh*P.bvHiAmp)*atk*this.bvS;
+        }
       }
       if(c.starter>1e-3){this.st+=(rpm*.55+70)*isr;if(this.st>=1)this.st-=1;const comp=.5+.5*Math.cos(TAU*this.theta*P.cyl/2);
         s+=(Math.sin(TAU*this.st)+.45*Math.sin(2*TAU*this.st)+.25*Math.sin(3*TAU*this.st))*c.starter*.09*(.45+.55*comp);}
       this.road+=(n1-this.road)*roadK;this.road2+=(this.road-this.road2)*roadK;
       const sp=c.speed; s+=(this.road2*Math.min(1,sp/40)*1.1+bqRun(this.wdF,n2)*Math.min(1,(sp/70)*(sp/70))*(P.windAmp!=null?P.windAmp:.22))*P.roadAmp;
-      out[i]=c.master*Math.tanh(s*.9);
+      let esv=0;
+      if(this.esp&&this.espPos<this.esp.length-1){ // espirro guardado ("tiu" + "pshh"); corte rapido se o pe voltar
+        const ip=this.espPos|0,fr=this.espPos-ip; esv=(this.esp[ip]+(this.esp[ip+1]-this.esp[ip])*fr)*this.espG; this.espPos+=this.espRate;
+        if(this.espCut>=0){const fd=P.espFade||0.035; esv*=this.espCut>=fd?0:0.5*(1+Math.cos(Math.PI*this.espCut/fd)); this.espCut+=isr; if(this.espCut>=fd)this.espPos=1e9;}
+      }
+      out[i]=c.master*(Math.tanh(s*.9)+esv);
     }
   }
 }
