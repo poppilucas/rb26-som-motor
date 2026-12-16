@@ -1,4 +1,4 @@
-// Perfil de timbre do RB26 (motor: v10, calibrado no video HKS Hi-Power; espirro e turbina: v20, recriados do filme). Veja ../README.md
+// Perfil de timbre do RB26 (motor: v10, calibrado no video HKS Hi-Power; espirro e turbina: v20, recriados do filme; freio-motor: v22). Veja ../README.md
 const RB26={cyl:6,
   offsets:[0,0.1667,0.3333,0.5,0.6667,0.8333],   // irregularidade que se repete a cada volta (coletor do turbo único)
   amps:[1,0.45,0.72,1,0.45,0.72],
@@ -17,5 +17,8 @@ const RB26={cyl:6,
   tsAmp:0,sdAmp:0,vAmp:0,twAmp:0,   // sem o apito fino de 11 kHz
   // turbina enchendo (v19, suave): ar largo 1,3-12 kHz que cresce no fim da marcha (giro + pressao) e some no espirro
   spAmp:0.2679,spR0:4500,spR1:6500,spBp:2,spHP:1300,spLP:9000,spLP2:13000,spF0:3000,spF1:5000,spQ:1,spPk:3,spAtk:0.08,spRel:0.03,spCut:0.5,
+  // freio-motor (v22): com o pe fora, o motor continua "berrando" enquanto o giro cai (uns 3 dB abaixo do acelerando).
+  // ovLoad: carga minima do som com o pe fora; ovR0-ovR1: entra entre 1300 e 2300 rpm; ovTone: abre o abafador igual acelerando
+  ovLoad:0.6,ovR0:1300,ovR1:2300,ovTone:1.0,
   bvLoF:1400,bvLoHP:950,bvHiF:4200,bvLoAmp:0,bvHiAmp:0,bvHold:0.07,bvLoTau:0.16,bvHiTau:.1,
   bass:0.2,bassF:140,alt:0.12,att:0.2,eq:[[270,0.8,-7],[560,2.2,6],[1150,0.8,4]],hpF:55,raspPow:3};

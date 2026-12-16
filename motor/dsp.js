@@ -16,9 +16,9 @@ class EngineDSP{
   constructor(sr,P){
     this.sr=sr;this.isr=1/sr;this.P=Object.assign({},P);
     this.P.d1=Math.round(P.pipes[0]*sr/1000);this.P.d2=Math.round(P.pipes[1]*sr/1000);
-    this.cur={rpm:0,load:0,boost:0,speed:0,starter:0,crackle:0,master:1};this.tgt=Object.assign({},this.cur);
+    this.cur={rpm:0,load:0,boost:0,speed:0,starter:0,crackle:0,master:1,ov:0};this.tgt=Object.assign({},this.cur);
     const k=s=>1-Math.exp(-1/(s*sr));
-    this.k={rpm:k(.012),load:k(.018),boost:k(.05),speed:k(.1),starter:k(.03),crackle:k(.05),master:k(.05)};
+    this.k={rpm:k(.012),load:k(.018),boost:k(.05),speed:k(.1),starter:k(.03),crackle:k(.05),master:k(.05),ov:k(.03)};
     this.theta=0;this.M=8191;this.b1=new Float32Array(8192);this.b2=new Float32Array(8192);this.wi=0;this.l1=0;this.l2=0;
     this.cg=new Float32Array(16).fill(1);this.lph=new Float32Array(16).fill(1);
     this.dcx=0;this.dcy=0;this.dcR=1-2*Math.PI*25/sr;
@@ -55,7 +55,7 @@ class EngineDSP{
     else{this.bov=Math.max(this.bov,s);this.bovA=0;}}
   process(out,n){
     const P=this.P,c=this.cur,t=this.tgt,k=this.k,sr=this.sr,isr=this.isr,TAU=2*Math.PI;
-    bqSet(this.dryF,0,P.dryF,0.7,sr);if(P.bass)bqSet(this.bsF,0,P.bassF||140,0.9,sr);bqSet(this.muf,0,P.toneBase+P.toneLoad*c.load+P.toneRpm*c.rpm,.8,sr);
+    bqSet(this.dryF,0,P.dryF,0.7,sr);if(P.bass)bqSet(this.bsF,0,P.bassF||140,0.9,sr);const ovFb=P.ovLoad?c.ov*Math.min(1,Math.max(0,(c.rpm-(P.ovR0||1300))/((P.ovR1||2300)-(P.ovR0||1300)))):0;bqSet(this.muf,0,P.toneBase+P.toneLoad*Math.max(c.load,(P.ovLoad||0)*(P.ovTone!=null?P.ovTone:0.5)*ovFb)+P.toneRpm*c.rpm,.8,sr);
     bqSet(this.inF,1,300+c.rpm*.15,1.0,sr);
     const wf=P.whMin+c.boost*(P.whMax-P.whMin);
     bqSet(this.hsF,1,P.hissF,0.7,sr);bqSet(this.hsF3,1,P.hissF2,0.9,sr); bqSet(this.hsF2,1,P.raspF,1.2,sr);
@@ -66,6 +66,7 @@ class EngineDSP{
     for(let i=0;i<n;i++){
       for(const key in k) c[key]+=(t[key]-c[key])*k[key];
       const rpm=c.rpm,load=c.load;
+      const ovF=P.ovLoad?c.ov*Math.min(1,Math.max(0,(rpm-(P.ovR0||1300))/((P.ovR1||2300)-(P.ovR0||1300)))):0, ldS=Math.max(load,(P.ovLoad||0)*ovF);
       this.theta+=rpm*isr/120; if(this.theta>=1)this.theta-=1;
       let ex=0;
       for(let j=0;j<P.cyl;j++){
@@ -78,7 +79,7 @@ class EngineDSP{
         if(ph<P.W){const x=ph/P.W,a=P.att||.08;ex+=(x<a?x/a:Math.exp((a-x)*P.pdec))*(1-x)*this.cg[j];}
       }
       const n1=Math.random()*2-1,n2=Math.random()*2-1,n3=Math.random()*2-1;
-      let e=ex*(.2+.8*Math.pow(load,.7))*(1+P.rough*n1*(.35+.65*load));
+      let e=ex*(.2+.8*Math.pow(ldS,.7))*(1+P.rough*n1*(.35+.65*ldS));
       let popOut=0; if(this.pop>1e-4){popOut=n2*this.pop*this.popA;e+=popOut*1.6;this.pop*=this.popD;}
       e+=1e-9*n1;
       const dc=e-this.dcx+this.dcR*this.dcy;this.dcx=e;this.dcy=dc;
@@ -88,11 +89,11 @@ class EngineDSP{
       this.b1[this.wi]=y1;this.b2[this.wi]=y2;this.wi=(this.wi+1)&this.M;
       let m=bqRun(this.muf,(y1*P.mix1+y2*(1-P.mix1))+bqRun(this.dryF,dc)*P.dry);
       if(P.bass)m+=bqRun(this.bsF,m)*P.bass;
-      const drv=P.drive*(.55+.7*load);
+      const drv=P.drive*(.55+.7*ldS);
       let s=Math.tanh(m*drv)*P.gain+popOut*.2;
       for(const f of this.eqF)s=bqRun(f,s); if(P.hpF)s=bqRun(this.hpF,s);
       // rasp: rpm-locked broadband (exhaust valve noise), modulated by pulses
-      s+=bqRun(this.hsF2,n3)*P.rasp*ex*Math.pow(load,P.raspPow||1);
+      s+=bqRun(this.hsF2,n3)*P.rasp*ex*Math.pow(P.ovRasp?ldS:load,P.raspPow||1);
       s+=bqRun(this.inF,n1)*P.intake*3*Math.pow(load*rpmN,1.2)*(.55+.6*ex);
       // turbo
       const b=c.boost;

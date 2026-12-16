@@ -76,9 +76,9 @@ class EngineDSP{
   constructor(sr,P){
     this.sr=sr;this.isr=1/sr;this.P=Object.assign({},P);
     this.P.d1=Math.round(P.pipes[0]*sr/1000);this.P.d2=Math.round(P.pipes[1]*sr/1000);
-    this.cur={rpm:0,load:0,boost:0,speed:0,starter:0,crackle:0,master:1};this.tgt=Object.assign({},this.cur);
+    this.cur={rpm:0,load:0,boost:0,speed:0,starter:0,crackle:0,master:1,ov:0};this.tgt=Object.assign({},this.cur);
     const k=s=>1-Math.exp(-1/(s*sr));
-    this.k={rpm:k(.012),load:k(.018),boost:k(.05),speed:k(.1),starter:k(.03),crackle:k(.05),master:k(.05)};
+    this.k={rpm:k(.012),load:k(.018),boost:k(.05),speed:k(.1),starter:k(.03),crackle:k(.05),master:k(.05),ov:k(.03)};
     this.theta=0;this.M=8191;this.b1=new Float32Array(8192);this.b2=new Float32Array(8192);this.wi=0;this.l1=0;this.l2=0;
     this.cg=new Float32Array(16).fill(1);this.lph=new Float32Array(16).fill(1);
     this.dcx=0;this.dcy=0;this.dcR=1-2*Math.PI*25/sr;
@@ -115,7 +115,7 @@ class EngineDSP{
     else{this.bov=Math.max(this.bov,s);this.bovA=0;}}
   process(out,n){
     const P=this.P,c=this.cur,t=this.tgt,k=this.k,sr=this.sr,isr=this.isr,TAU=2*Math.PI;
-    bqSet(this.dryF,0,P.dryF,0.7,sr);if(P.bass)bqSet(this.bsF,0,P.bassF||140,0.9,sr);bqSet(this.muf,0,P.toneBase+P.toneLoad*c.load+P.toneRpm*c.rpm,.8,sr);
+    bqSet(this.dryF,0,P.dryF,0.7,sr);if(P.bass)bqSet(this.bsF,0,P.bassF||140,0.9,sr);const ovFb=P.ovLoad?c.ov*Math.min(1,Math.max(0,(c.rpm-(P.ovR0||1300))/((P.ovR1||2300)-(P.ovR0||1300)))):0;bqSet(this.muf,0,P.toneBase+P.toneLoad*Math.max(c.load,(P.ovLoad||0)*(P.ovTone!=null?P.ovTone:0.5)*ovFb)+P.toneRpm*c.rpm,.8,sr);
     bqSet(this.inF,1,300+c.rpm*.15,1.0,sr);
     const wf=P.whMin+c.boost*(P.whMax-P.whMin);
     bqSet(this.hsF,1,P.hissF,0.7,sr);bqSet(this.hsF3,1,P.hissF2,0.9,sr); bqSet(this.hsF2,1,P.raspF,1.2,sr);
@@ -126,6 +126,7 @@ class EngineDSP{
     for(let i=0;i<n;i++){
       for(const key in k) c[key]+=(t[key]-c[key])*k[key];
       const rpm=c.rpm,load=c.load;
+      const ovF=P.ovLoad?c.ov*Math.min(1,Math.max(0,(rpm-(P.ovR0||1300))/((P.ovR1||2300)-(P.ovR0||1300)))):0, ldS=Math.max(load,(P.ovLoad||0)*ovF);
       this.theta+=rpm*isr/120; if(this.theta>=1)this.theta-=1;
       let ex=0;
       for(let j=0;j<P.cyl;j++){
@@ -138,7 +139,7 @@ class EngineDSP{
         if(ph<P.W){const x=ph/P.W,a=P.att||.08;ex+=(x<a?x/a:Math.exp((a-x)*P.pdec))*(1-x)*this.cg[j];}
       }
       const n1=Math.random()*2-1,n2=Math.random()*2-1,n3=Math.random()*2-1;
-      let e=ex*(.2+.8*Math.pow(load,.7))*(1+P.rough*n1*(.35+.65*load));
+      let e=ex*(.2+.8*Math.pow(ldS,.7))*(1+P.rough*n1*(.35+.65*ldS));
       let popOut=0; if(this.pop>1e-4){popOut=n2*this.pop*this.popA;e+=popOut*1.6;this.pop*=this.popD;}
       e+=1e-9*n1;
       const dc=e-this.dcx+this.dcR*this.dcy;this.dcx=e;this.dcy=dc;
@@ -148,11 +149,11 @@ class EngineDSP{
       this.b1[this.wi]=y1;this.b2[this.wi]=y2;this.wi=(this.wi+1)&this.M;
       let m=bqRun(this.muf,(y1*P.mix1+y2*(1-P.mix1))+bqRun(this.dryF,dc)*P.dry);
       if(P.bass)m+=bqRun(this.bsF,m)*P.bass;
-      const drv=P.drive*(.55+.7*load);
+      const drv=P.drive*(.55+.7*ldS);
       let s=Math.tanh(m*drv)*P.gain+popOut*.2;
       for(const f of this.eqF)s=bqRun(f,s); if(P.hpF)s=bqRun(this.hpF,s);
       // rasp: rpm-locked broadband (exhaust valve noise), modulated by pulses
-      s+=bqRun(this.hsF2,n3)*P.rasp*ex*Math.pow(load,P.raspPow||1);
+      s+=bqRun(this.hsF2,n3)*P.rasp*ex*Math.pow(P.ovRasp?ldS:load,P.raspPow||1);
       s+=bqRun(this.inF,n1)*P.intake*3*Math.pow(load*rpmN,1.2)*(.55+.6*ex);
       // turbo
       const b=c.boost;
@@ -247,7 +248,7 @@ const RB26_ESPIRRO={sr:48000,pico:0.453403,n:31808,b64:"AAAAAAAAAAD///7/AAABAAEA
 
 </script>
 <script>
-// Perfil de timbre do RB26 (motor: v10, calibrado no video HKS Hi-Power; espirro e turbina: v20, recriados do filme). Veja ../README.md
+// Perfil de timbre do RB26 (motor: v10, calibrado no video HKS Hi-Power; espirro e turbina: v20, recriados do filme; freio-motor: v22). Veja ../README.md
 const RB26={cyl:6,
   offsets:[0,0.1667,0.3333,0.5,0.6667,0.8333],   // irregularidade que se repete a cada volta (coletor do turbo único)
   amps:[1,0.45,0.72,1,0.45,0.72],
@@ -266,6 +267,9 @@ const RB26={cyl:6,
   tsAmp:0,sdAmp:0,vAmp:0,twAmp:0,   // sem o apito fino de 11 kHz
   // turbina enchendo (v19, suave): ar largo 1,3-12 kHz que cresce no fim da marcha (giro + pressao) e some no espirro
   spAmp:0.2679,spR0:4500,spR1:6500,spBp:2,spHP:1300,spLP:9000,spLP2:13000,spF0:3000,spF1:5000,spQ:1,spPk:3,spAtk:0.08,spRel:0.03,spCut:0.5,
+  // freio-motor (v22): com o pe fora, o motor continua "berrando" enquanto o giro cai (uns 3 dB abaixo do acelerando).
+  // ovLoad: carga minima do som com o pe fora; ovR0-ovR1: entra entre 1300 e 2300 rpm; ovTone: abre o abafador igual acelerando
+  ovLoad:0.6,ovR0:1300,ovR1:2300,ovTone:1.0,
   bvLoF:1400,bvLoHP:950,bvHiF:4200,bvLoAmp:0,bvHiAmp:0,bvHold:0.07,bvLoTau:0.16,bvHiTau:.1,
   bass:0.2,bassF:140,alt:0.12,att:0.2,eq:[[270,0.8,-7],[560,2.2,6],[1150,0.8,4]],hpF:55,raspPow:3};
 
@@ -282,6 +286,7 @@ class Carro{
     this.embreagem='aberta'; this.eventos=[]; this.aviso=''; this.acelAnt=0; this.bovEspera=0;
     this.cargaTroca=0.55; this.quedaTroca=0.05; // som durante a troca com o pe no fundo: o ronco continua (como no filme)
     // espirro curto x longo: se o pe volta enquanto o espirro toca (troca rapida), a valvula fecha e o espirro e cortado
+    this.reducao=false; this.blip=0.35; this.blipAtivo=0; this.pedal=0; // reducao: acelerada rapida durante a troca para casar o giro ("vrum")
     this.espT=-1; this.espCortado=false; this.espMin=0.15; this.espDur=0.5; this.espCorteAntes=0.04;
   }
   torque(rpm){ // curva do RB26 (Nm) sem turbo; o turbo multiplica
@@ -306,6 +311,7 @@ class Carro{
   trocar(m){
     if(m===this.marcha) return;
     if(this.marcha>0) this.espirro(); // espirro na troca de marcha (curto se o pe estiver no fundo)
+    this.reducao=m>0&&m<this.marcha&&this.v>2;
     this.marcha=m; this.troca=m>0?this.trocaDur:0; this.embreagem='aberta'; this.aviso='';
   }
   espirro(){ // valvula de alivio: so com turbo cheio, e no maximo um por vez
@@ -313,6 +319,7 @@ class Carro{
   }
   passo(dt,ent){ // ent: {acel:0..1, freio:0..1}
     const acel=ent.acel||0, freio=ent.freio||0, w2rpm=60/(2*Math.PI);
+    this.pedal=acel;
     if(this.bovEspera>0) this.bovEspera-=dt;
     if(this.espT>=0){ this.espT+=dt;
       if(this.espT>this.espDur) this.espT=-1;
@@ -327,6 +334,9 @@ class Carro{
     // acelerador efetivo: corte na troca, corte de giro, controle de marcha lenta
     if(this.rpm>this.limite) this.corte=true; else if(this.rpm<this.limite-200) this.corte=false;
     let thr=this.ligado&&this.troca<=0&&!this.corte? acel:0;
+    if(this.blip&&this.ligado&&this.troca>0&&this.reducao&&!this.corte){ // reducao: acelera sozinho ate o giro da marcha de baixo
+      const alvo=this.rpmRoda(this.marcha); if(this.rpm<alvo-80){ thr=Math.max(thr,Math.min(1,this.blip+(alvo-this.rpm)/2500)); this.blipAtivo=0.06; } }
+    if(this.blipAtivo>0) this.blipAtivo-=dt;
     const lentaCtl=this.ligado? Math.max(0,Math.min(0.35,(this.lenta-this.rpm)/300)):0;
     thr=Math.max(thr,lentaCtl);
     this.thrEf=thr;
@@ -369,10 +379,14 @@ class Carro{
     this.boost+=(alvoB-this.boost)*Math.min(1,dt/(alvoB>this.boost?0.5:0.12));
     // carga que vai para o som
     this.carga=this.corte?0:(this.ligado? Math.max(thr, (acel<0.05&&this.rpm<1300)?0.18:0) : 0.03);
+    if(this.blipAtivo>0&&this.ligado) this.carga=Math.max(this.carga,this.blipSom||1); // o "vrum" da reducao soa com forca total
     // troca com o pe no fundo: o motor nao fica mudo; so uma queda curta no instante do "tsiu"
     if(this.ligado&&this.troca>0&&m>0&&acel>0.5) this.carga=(this.trocaDur-this.troca)<this.quedaTroca?0.05:this.cargaTroca;
   }
-  som(){ return {rpm:this.rpm, load:this.carga, boost:this.boost, speed:this.v*3.6, starter:this.partida>0?1:0, master:(this.ligado||this.partida>0||this.rpm>150)?1:0}; }
+  som(){ return {rpm:this.rpm, load:this.carga, boost:this.boost, speed:this.v*3.6, starter:this.partida>0?1:0, master:(this.ligado||this.partida>0||this.rpm>150)?1:0, ov:this.freioMotor()?1:0}; }
+  // freio-motor: pe fora com o carro engatado (ou reduzindo) -> o motor "berra" enquanto o giro cai.
+  // Em ponto morto e na troca para cima com o pe fora o motor gira solto, como na v20.
+  freioMotor(){ return this.ligado&&(this.pedal||0)<0.2&&this.marcha>0&&(this.embreagem==='fechada'||(this.reducao&&this.troca>0)); }
 }
 if(typeof module!=='undefined') module.exports=Carro;
 
