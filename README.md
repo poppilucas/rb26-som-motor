@@ -13,7 +13,7 @@ O som **não é uma gravação**. Ele é **gerado por código, ao vivo**. Você 
 | `app/RB26_app.html` | **App de teste completo**, num arquivo só. Tem partida, acelerador, freio, câmbio de 6 marchas (subir, reduzir e neutro), conta-giros, velocímetro e turbo. Abra no navegador. |
 | `app/index.html`, `app/carro.js` | O mesmo app em arquivos separados. A física básica do carro fica em `carro.js`. |
 | `exemplo/index.html` | Teste mínimo ao vivo: clique em **Ligar o motor** e **segure para acelerar** (ou segure a barra de espaço). |
-| `audio/` | Os MP3 de demonstração: `v10` é a sequência completa com partida, aceleradas e trocas; `v11` são as aceleradas parado, cada uma mais alta. |
+| `audio/` | Os MP3 de demonstração: `v10` é a sequência completa com partida, aceleradas e trocas; `v11` são as aceleradas parado, cada uma mais alta; `v12_espirro` compara o espirro novo (primeiro) com o antigo. |
 | `ferramentas/` | Scripts para gerar os áudios offline e para calibrar o timbre. |
 
 ## App de teste
@@ -32,7 +32,7 @@ Abra o `app/RB26_app.html` no navegador.
 - **Embreagem automática:** ela patina na saída (o motor sobe para uns 3800 rpm), corta o acelerador durante a troca e casa o giro ao engatar. Ao reduzir, o giro sobe sozinho.
 - **Corte de giro:** acontece em 7900 rpm.
 - **Redução bloqueada:** se a marcha de baixo passar do corte de giro, o app não deixa reduzir.
-- **"Tiu":** toca só ao trocar de marcha com o turbo cheio.
+- **"Tiu tiu tiu" (espirro):** toca ao trocar de marcha com o turbo cheio e também ao tirar o pé do acelerador em marcha, com o turbo cheio. O primeiro "tiu" é o mais alto; os dois seguintes são mais baixos e vêm junto com o ar da turbina.
 - **Turbo:** só enche com o carro em marcha, sob carga. Acelerando parado em neutro não enche e não tem "tiu".
 
 ## Como usar num site ou jogo
@@ -44,7 +44,7 @@ Abra o `app/RB26_app.html` no navegador.
 ```js
 no.port.postMessage({ set: { rpm: 4500, load: 1 } });   // pé no fundo a 4500 rpm
 no.port.postMessage({ set: { rpm: 1000, load: 0.18 } }); // marcha lenta
-no.port.postMessage({ bov: 1.0 });                        // troca de marcha: toca o "tiu" e um chiado curto
+no.port.postMessage({ bov: 1.0 });                        // troca de marcha ou pé fora com turbo cheio: "tiu tiu tiu" + ar da turbina
 ```
 
 ### Entradas do motor (`set`)
@@ -58,7 +58,7 @@ no.port.postMessage({ bov: 1.0 });                        // troca de marcha: to
 | `speed` | km/h | Ruído de rodagem quando o carro anda. |
 | `master` | 0 – 1 | Volume geral. |
 
-O "tiu" (`bov`) deve tocar **só nas trocas de marcha**, não nas aceleradas com o carro parado.
+O "tiu" (`bov`) deve tocar **nas trocas de marcha e ao tirar o pé com o turbo cheio (em marcha)**, não nas aceleradas com o carro parado.
 
 ## O timbre (perfil)
 
@@ -70,8 +70,10 @@ O som é definido pelos parâmetros de `motor/perfil_rb26.js`. Os principais:
 - **`toneBase`, `toneLoad`, `toneRpm`**: o abafador. Cortes mais altos deixam o som mais aberto.
 - **`eq`**: equalização calibrada no vídeo do HKS: corte em 270 Hz, o "berro" do HKS em 560 Hz e um reforço em 1150 Hz.
 - **`rasp`, `raspPow`**: o ruído "rasgado" sob carga. Com `raspPow: 3` ele some na marcha lenta, sem estalos.
-- **"Tiu" da troca**: `chAmp` (volume), `chHi` / `chLo` (de 810 para 595 Hz), `chLen` (duração), `chH2`, `chH3`, `chDet`, `chSub` (corpo).
-- **Chiado curto da troca**: `bvLoAmp`, `bvHiAmp`.
+- **"Tiu" principal**: `chAmp` (volume), `chHi` / `chLo` (de 810 para 590 Hz), `chMid` / `chW` (quando e quão rápido desce), `chLen` (duração), `chDip` (a "quebra" no meio), `chH2`, `chH3`, `chDet`, `chSub` (corpo).
+- **Os dois "tiu" mais baixos**: `chRep`, uma lista de `[início em s, volume, duração em s, Hz inicial, Hz final]`.
+- **Ar da turbina** (no lugar do chiado antigo): `tbAmp` (volume), `tbF0` → `tbF1` (o "fuuu" que desce de 2200 para 1100 Hz), `tbHold`, `tbTau` (duração). O chiado antigo (`bvLoAmp`, `bvHiAmp`) ficou em `0`.
+- **Vento ao andar**: `windAmp`, `windF0`, `windK`. Mais baixo e mais grave que antes, para não virar chiado ao tirar o pé.
 - **Turbina enchendo**: `whAmp`, `hiss`, `hiss2`. Valor `0` = desligado, que é como você preferiu.
 - **Estalos ao tirar o pé**: `popProb`. Valor `0` = desligado.
 
@@ -88,6 +90,7 @@ O som é definido pelos parâmetros de `motor/perfil_rb26.js`. Os principais:
 | v9 | Ronco recalibrado no vídeo do escapamento **HKS Hi-Power**: mais grave e mais redondo, com o "berro" do HKS. |
 | v10 | Marcha lenta sem estalos. **É o timbre atual.** |
 | v11 | Aceleradas parado, cada uma mais alta, no estilo da cena do filme. Mesmo timbre da v10. |
+| v12 | Espirro novo, "tiu tiu tiu" como no vídeo: o primeiro alto e dois mais baixos, com o ar da turbina no lugar do chiado. Ele toca também ao tirar o pé em giro alto. O vento ao andar ficou mais baixo e a troca de marcha um pouco mais longa (0,32 s). |
 
 ## Ferramentas
 

@@ -5,8 +5,8 @@ class Carro{
     this.marchas=[3.827,2.360,1.685,1.312,1.000,0.793]; this.dif=3.545; this.raio=0.325; this.massa=1560;
     this.Ieng=0.45; this.ef=0.85; this.limite=7900; this.lenta=1000;
     this.ligado=false; this.partida=0; this.rpm=0; this.v=0; this.marcha=0; this.boost=0;
-    this.troca=0; this.trocaDur=0.22; this.sinc=0; this.corte=false; this.thrEf=0; this.carga=0;
-    this.embreagem='aberta'; this.eventos=[]; this.aviso='';
+    this.troca=0; this.trocaDur=0.32; this.sinc=0; this.corte=false; this.thrEf=0; this.carga=0;
+    this.embreagem='aberta'; this.eventos=[]; this.aviso=''; this.acelAnt=0; this.bovEspera=0;
   }
   torque(rpm){ // curva do RB26 (Nm) sem turbo; o turbo multiplica
     const p=[[0,150],[1000,250],[2000,320],[3000,370],[4500,420],[6000,400],[7000,370],[8000,320]];
@@ -29,11 +29,18 @@ class Carro{
   neutro(){ this.trocar(0); }
   trocar(m){
     if(m===this.marcha) return;
-    if(this.boost>0.3 && this.marcha>0) this.eventos.push({bov:Math.min(1.2,this.boost*1.2)}); // "tiu" so na troca
+    if(this.marcha>0) this.espirro(); // "tiu" na troca de marcha
     this.marcha=m; this.troca=m>0?this.trocaDur:0; this.embreagem='aberta'; this.aviso='';
+  }
+  espirro(){ // valvula de alivio: so com turbo cheio, e no maximo um por vez
+    if(this.boost>0.3 && this.bovEspera<=0){ this.eventos.push({bov:Math.min(1.2,this.boost*1.2)}); this.bovEspera=0.6; }
   }
   passo(dt,ent){ // ent: {acel:0..1, freio:0..1}
     const acel=ent.acel||0, freio=ent.freio||0, w2rpm=60/(2*Math.PI);
+    if(this.bovEspera>0) this.bovEspera-=dt;
+    // tirou o pe do acelerador com turbo cheio (em marcha): tambem da o "tiu"
+    if(this.acelAnt>0.5 && acel<0.2 && this.marcha>0 && this.troca<=0) this.espirro();
+    this.acelAnt=acel;
     if(this.avisoT>0){this.avisoT-=dt; if(this.avisoT<=0)this.aviso='';}
     // partida
     if(this.partida>0){ this.partida-=dt; this.rpm=220+30*Math.sin(performance.now()/25);

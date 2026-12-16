@@ -27,8 +27,17 @@ class EngineDSP{
     this.bv2=0;this.bvT=9;this.bvS=0;this.chPh=0;this.chPh2=0;this.chPh3=0;this.bvLo=bqNew();this.bvLo2=bqNew();this.bvLo3=bqNew();this.bvLo4=bqNew();this.bvHi=bqNew();this.bov=0;this.bovA=0;this.bovD=Math.exp(-1/(P.bovTau*sr));this.bovK=k(.015);
     this.eqF=(P.eq||[]).map(e=>{const f=bqNew();bqPeak(f,e[0],e[1],e[2],sr);return f;});this.hpF=bqNew();if(P.hpF)bqSet(this.hpF,2,P.hpF,0.7,sr);
     this.wh=0;this.wh2=0;this.st=0;this.road=0;this.road2=0;
+    this.tbF=bqNew();this.tbL=bqNew();this.tbN=0;if(P.tbAmp){bqSet(this.tbF,1,P.tbF0,P.tbQ,sr);bqSet(this.tbL,0,P.tbLP||3000,0.7,sr);}
   }
   set(v){Object.assign(this.tgt,v);}
+  chVoz(fq,nz){ // voz do "tiu": fundamental + harmonicos, segunda voz desafinada e sub-oitava
+    const P=this.P,TAU=2*Math.PI,isr=this.isr;
+    this.chPh+=fq*(1+0.004*nz)*isr; if(this.chPh>=1)this.chPh-=1;
+    this.chPh2+=fq*1.009*isr; if(this.chPh2>=1)this.chPh2-=1;
+    this.chPh3+=fq*0.5*isr; if(this.chPh3>=1)this.chPh3-=1;
+    const H2=P.chH2!=null?P.chH2:0.12, H3=P.chH3||0, a=TAU*this.chPh, b=TAU*this.chPh2;
+    return Math.sin(a)+H2*Math.sin(2*a)+H3*Math.sin(3*a)+(P.chDet||0)*(Math.sin(b)+H2*Math.sin(2*b)+H3*Math.sin(3*b))+(P.chSub||0)*Math.sin(TAU*this.chPh3);
+  }
   bovTrig(s){if(this.P.bovMode===2){this.bvS=s;this.bvT=-this.P.chDelay;}else{this.bov=Math.max(this.bov,s);this.bovA=0;}}
   process(out,n){
     const P=this.P,c=this.cur,t=this.tgt,k=this.k,sr=this.sr,isr=this.isr,TAU=2*Math.PI;
@@ -37,7 +46,7 @@ class EngineDSP{
     const wf=P.whMin+c.boost*(P.whMax-P.whMin);
     bqSet(this.hsF,1,P.hissF,0.7,sr);bqSet(this.hsF3,1,P.hissF2,0.9,sr); bqSet(this.hsF2,1,P.raspF,1.2,sr);
     bqSet(this.bvF,1,P.bovF,P.bovQ,sr);bqSet(this.bvLo,1,P.bvLoF,1.1,sr);bqSet(this.bvLo2,0,P.bvLoF*1.5,0.7,sr);bqSet(this.bvLo3,2,P.bvLoHP,0.7,sr);bqSet(this.bvLo4,0,P.bvLoF*1.5,0.7,sr);bqSet(this.bvHi,1,P.bvHiF,1.0,sr); bqSet(this.bvF2,2,700,0.7,sr);
-    bqSet(this.wdF,1,500+c.speed*9,.6,sr);
+    bqSet(this.wdF,1,(P.windF0!=null?P.windF0:500)+c.speed*(P.windK!=null?P.windK:9),.6,sr);
     const roadK=1-Math.exp(-TAU*(90+c.speed*5)/sr), rpmN=Math.min(1.2,c.rpm/P.redline);
     for(let i=0;i<n;i++){
       for(const key in k) c[key]+=(t[key]-c[key])*k[key];
@@ -80,29 +89,32 @@ class EngineDSP{
         s+=bqRun(this.bvF2,bqRun(this.bvF,n2))*this.bov*this.bovA*P.bovAmp*fl;this.bov*=this.bovD;}
       if(P.bovMode===2&&this.bvT<1.5){
         const T=this.bvT; this.bvT+=isr;
-        if(T>=0){
-          // 1) "tiu": tom que desliza de chHi para chLo
-          if(T<P.chLen){
-            const fq=P.chLo+(P.chHi-P.chLo)/(1+Math.exp((T-P.chMid)/0.008));
-            this.chPh+=fq*(1+0.004*n3)*isr; if(this.chPh>=1)this.chPh-=1;
-            const rl=P.chRel||0.03, env=Math.min(1,T/0.005)*(T<P.chLen-rl?1:0.5+0.5*Math.cos(Math.PI*(T-(P.chLen-rl))/rl));
-            // corpo: harmonicos, segunda voz levemente desafinada e sub-oitava
-            this.chPh2+=fq*1.009*isr; if(this.chPh2>=1)this.chPh2-=1;
-            this.chPh3+=fq*0.5*isr; if(this.chPh3>=1)this.chPh3-=1;
-            const H2=P.chH2!=null?P.chH2:0.12, H3=P.chH3||0;
-            const v1=Math.sin(TAU*this.chPh)+H2*Math.sin(2*TAU*this.chPh)+H3*Math.sin(3*TAU*this.chPh);
-            const v2=Math.sin(TAU*this.chPh2)+H2*Math.sin(2*TAU*this.chPh2)+H3*Math.sin(3*TAU*this.chPh2);
-            s+=(v1+(P.chDet||0)*v2+(P.chSub||0)*Math.sin(TAU*this.chPh3))*env*this.bvS*P.chAmp;
-          }
+        // 1) "tiu" principal (desliza de chHi para chLo, com a "quebra" no meio) + repeticoes mais baixas
+        let vf=0,venv=0; // uma voz so: o principal tem prioridade se houver sobreposicao
+        if(T>=0&&T<P.chLen){
+          vf=P.chLo+(P.chHi-P.chLo)/(1+Math.exp((T-P.chMid)/(P.chW||0.008)));
+          const rl=P.chRel||0.03; venv=Math.min(1,T/0.005)*(T<P.chLen-rl?1:0.5+0.5*Math.cos(Math.PI*(T-(P.chLen-rl))/rl));
+          if(P.chDip){const d=(T-P.chDip[0])/P.chDip[1]; venv*=1-P.chDip[2]*Math.exp(-d*d);}
+        } else if(P.chRep) for(const r of P.chRep){ // [inicio, ganho, duracao, fIni, fFim]
+          const u=T-r[0]; if(u>=0&&u<r[2]){const x=u/r[2]; vf=r[3]+(r[4]-r[3])*x;
+            venv=Math.min(1,u/0.004)*(x<0.6?1:0.5+0.5*Math.cos(Math.PI*(x-0.6)/0.4))*r[1]; break;}
         }
-        // 2) "psshh": chiado em duas faixas (começa junto com a troca), a aguda some primeiro
-        const Th=T+P.chDelay, atk=Math.min(1,Th/0.015), dl=Th<P.bvHold?1:Math.exp(-(Th-P.bvHold)/P.bvLoTau), dh=Math.exp(-Th/P.bvHiTau);
+        const tone=venv>0?this.chVoz(vf,n3)*venv:0;
+        s+=tone*this.bvS*P.chAmp;
+        // 2) ar da turbina: ruido em faixa media que "desce" (gira mais devagar) e some
+        const Th=T+P.chDelay, atk=Math.min(1,Th/(P.tbAtk||0.015));
+        if(P.tbAmp){
+          if((this.tbN++&15)===0){const fc=P.tbF1+(P.tbF0-P.tbF1)*Math.exp(-Th/P.tbFTau); bqSet(this.tbF,1,fc,P.tbQ,sr);}
+          const dt=Th<P.tbHold?1:Math.exp(-(Th-P.tbHold)/P.tbTau);
+          s+=bqRun(this.tbL,bqRun(this.tbF,n1))*dt*atk*P.tbAmp*this.bvS;
+        }
+        const dl=Th<P.bvHold?1:Math.exp(-(Th-P.bvHold)/P.bvLoTau), dh=Math.exp(-Th/P.bvHiTau);
         s+=(bqRun(this.bvLo4,bqRun(this.bvLo3,bqRun(this.bvLo2,bqRun(this.bvLo,n2))))*dl*P.bvLoAmp+bqRun(this.bvHi,n3)*dh*P.bvHiAmp)*atk*this.bvS;
       }
       if(c.starter>1e-3){this.st+=(rpm*.55+70)*isr;if(this.st>=1)this.st-=1;const comp=.5+.5*Math.cos(TAU*this.theta*P.cyl/2);
         s+=(Math.sin(TAU*this.st)+.45*Math.sin(2*TAU*this.st)+.25*Math.sin(3*TAU*this.st))*c.starter*.09*(.45+.55*comp);}
       this.road+=(n1-this.road)*roadK;this.road2+=(this.road-this.road2)*roadK;
-      const sp=c.speed; s+=(this.road2*Math.min(1,sp/40)*1.1+bqRun(this.wdF,n2)*Math.min(1,(sp/70)*(sp/70))*.22)*P.roadAmp;
+      const sp=c.speed; s+=(this.road2*Math.min(1,sp/40)*1.1+bqRun(this.wdF,n2)*Math.min(1,(sp/70)*(sp/70))*(P.windAmp!=null?P.windAmp:.22))*P.roadAmp;
       out[i]=c.master*Math.tanh(s*.9);
     }
   }
