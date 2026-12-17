@@ -28,6 +28,8 @@ class EngineDSP{
     this.eqF=(P.eq||[]).map(e=>{const f=bqNew();bqPeak(f,e[0],e[1],e[2],sr);return f;});this.hpF=bqNew();if(P.hpF)bqSet(this.hpF,2,P.hpF,0.7,sr);
     this.wh=0;this.wh2=0;this.st=0;this.road=0;this.road2=0;
     this.esp=P.esp&&P.esp.b64?EngineDSP.b64i16(P.esp.b64,P.esp.pico||1):null;this.espRate=P.esp?(P.esp.sr||48000)/sr:1;this.espPos=1e9;this.espG=0;this.espCut=-1;
+    // partida (v26): arranque gravado (motor de partida + primeiras explosoes); o motor sintetizado entra logo depois que pega
+    this.pt=P.partida&&P.partida.b64?EngineDSP.b64i16(P.partida.b64,P.partida.pico||1):null;this.ptRate=P.partida?(P.partida.sr||48000)/sr:1;this.ptPos=1e9;this.ptT=-1;this.ptCut=-1;
     this.spH=bqNew();this.spH2=bqNew();this.spL=bqNew();this.spL2=bqNew();this.spP=bqNew();this.spEnv=0;this.spKa=k(P.spAtk||0.08);this.spKr=k(P.spRel||0.03);
     if(P.spAmp){bqSet(this.spH,2,P.spHP||1300,0.7,sr);bqSet(this.spH2,2,P.spHP||1300,0.7,sr);bqSet(this.spL,0,P.spLP||9000,0.7,sr);bqSet(this.spL2,0,P.spLP2||13000,0.7,sr);}
     this.tbF=bqNew();this.tbL=bqNew();this.tbN=0;this.tsH=bqNew();this.tsH2=bqNew();this.tsL=bqNew();if(P.tsAmp){bqSet(this.tsH,2,P.tsHP||3000,0.7,sr);bqSet(this.tsH2,2,P.tsHP||3000,0.7,sr);bqSet(this.tsL,0,P.tsLP||9000,0.7,sr);}if(P.tbAmp){bqSet(this.tbF,1,P.tbF0,P.tbQ,sr);bqSet(this.tbL,0,P.tbLP||3000,0.7,sr);}
@@ -39,6 +41,8 @@ class EngineDSP{
     for(let i=0;i<n;i+=4){const v=(L[s.charCodeAt(i)]<<18)|(L[s.charCodeAt(i+1)]<<12)|((i+2<n?L[s.charCodeAt(i+2)]:0)<<6)|(i+3<n?L[s.charCodeAt(i+3)]:0);
       if(j<by.length)by[j++]=(v>>16)&255;if(j<by.length)by[j++]=(v>>8)&255;if(j<by.length)by[j++]=v&255;}
     const o=new Float32Array(by.length>>1);for(let k=0;k<o.length;k++){let x=by[2*k]|(by[2*k+1]<<8);if(x>32767)x-=65536;o[k]=x/32767*pico;}return o;}
+  arranque(){ if(this.pt){this.ptPos=0;this.ptT=0;this.ptCut=-1;} }      // girou a chave: toca a partida
+  pararPartida(){ if(this.ptT>=0&&this.ptCut<0)this.ptCut=0; }         // desligou antes de pegar: some em 20 ms
   bovCut(){ if(this.esp&&this.espPos<this.esp.length&&this.espCut<0)this.espCut=0; } // acelerador voltou: a valvula fecha, espirro curto
   chVoz(fq,nz){ // voz do "tiu": fundamental + harmonicos, segunda voz desafinada e sub-oitava
     const P=this.P,TAU=2*Math.PI,isr=this.isr;
@@ -175,7 +179,13 @@ class EngineDSP{
         const ip=this.espPos|0,fr=this.espPos-ip; esv=(this.esp[ip]+(this.esp[ip+1]-this.esp[ip])*fr)*this.espG; this.espPos+=this.espRate;
         if(this.espCut>=0){const fd=P.espFade||0.035; esv*=this.espCut>=fd?0:0.5*(1+Math.cos(Math.PI*this.espCut/fd)); this.espCut+=isr; if(this.espCut>=fd)this.espPos=1e9;}
       }
-      out[i]=c.master*(Math.tanh(s*.9)+esv);
+      let ptv=0,gS=1;
+      if(this.ptT>=0){ const Q=P.partida, a=Q.pegou+Q.x0, b=Q.pegou+Q.x1;
+        gS=this.ptT<a?0:(this.ptT<b?0.5-0.5*Math.cos(Math.PI*(this.ptT-a)/(b-a)):1);
+        if(this.ptPos<this.pt.length-1){ const ip=this.ptPos|0,fr=this.ptPos-ip; ptv=this.pt[ip]+(this.pt[ip+1]-this.pt[ip])*fr; this.ptPos+=this.ptRate; }
+        if(this.ptCut>=0){ ptv*=Math.max(0,1-this.ptCut/0.02); this.ptCut+=isr; if(this.ptCut>=0.02){this.ptT=-1;this.ptPos=1e9;} }
+        else { this.ptT+=isr; if(this.ptT>=b&&this.ptPos>=this.pt.length-1)this.ptT=-1; } }
+      out[i]=c.master*(Math.tanh(s*.9)+esv)*gS+ptv;
     }
   }
 }

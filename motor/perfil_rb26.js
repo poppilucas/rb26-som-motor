@@ -9,6 +9,7 @@ const RB26={cyl:6,
   bovF:1700,bovQ:.8,bovTau:.32,bovAmp:1.6,bovFlutter:0,
   // espirro (valvula de alivio), v20: som recriado do filme (motor/espirro_rb26.js), tocado inteiro (longo) ou cortado
   // quando o pe volta no acelerador (curto). espAmp: volume do espirro; espFade: corte de 35 ms.
+  partida:(typeof RB26_PARTIDA!=='undefined'?RB26_PARTIDA:null), // v26: arranque gravado (motor/partida_rb26.js)
   esp:(typeof RB26_ESPIRRO!=='undefined'?RB26_ESPIRRO:null),espAmp:1.73,espFade:0.035,
   // espirro sintetizado antigo (v12): desligado (volumes 0), mantido so para referencia
   bovMode:2,chDelay:.03,chHi:810,chLo:590,chMid:.045,chW:.014,chLen:.13,chRel:.035,chDip:[.042,.012,.6],chAmp:0,

@@ -16,14 +16,15 @@ Na versão 1, Você informa o giro (rpm) e o quanto o acelerador está pisado, e
 | `motor/dsp.js` | O motor de som: o sintetizador em JavaScript. |
 | `motor/perfil_rb26.js` | O timbre do RB26: ronco v10, espirro e turbina v20, freio-motor v22. |
 | `motor/estereo.js` | A ambiência estéreo da versão 1: reflexos diferentes na esquerda e na direita, com o ronco no centro. |
+| `motor/partida_rb26.js` | A partida da versão 1: o motor de partida girando ("rrr-rrr") e as primeiras explosões quando o motor pega. Recriada a partir de uma gravação real (veja [Observação](#observação)). |
 | `motor/espirro_rb26.js` | O espirro (válvula de alívio) recriado a partir das medidas do filme: o "tiu" que cai de ~770 para ~580 Hz e o "pshh" do ar. |
 | `app/RB26_app.html` | **App de teste completo**, num arquivo só. Tem partida, acelerador, freio, câmbio de 6 marchas (subir, reduzir e neutro), conta-giros, velocímetro e turbo. Abra no navegador. |
 | `app/index.html`, `app/carro.js` | O mesmo app em arquivos separados. A física básica do carro fica em `carro.js`. |
 | `exemplo/index.html` | Teste mínimo ao vivo: clique em **Ligar o motor** e **segure para acelerar** (ou segure a barra de espaço). |
-| `audio/` | Os MP3 de demonstração: `v10` é a sequência completa com partida, aceleradas e trocas; `v11` são as aceleradas parado, cada uma mais alta; `v12_espirro` compara o espirro v12 (primeiro) com o antigo; `v20_app` mostra as trocas rápidas (espirro curto) e uma troca lenta (espirro longo); `v22_app` é o app atual: trocas rápidas até a 4ª, pé fora em giro alto (11,5 s) e três reduções freando (14,3, 15,6 e 16,9 s); `versao2_app` é a mesma sequência na versão 2 (áudio do ChatGPT); `v22_app_estereo` é o `v22_app` em estéreo natural. |
+| `audio/` | Os MP3 de demonstração: `v10` é a sequência completa com partida, aceleradas e trocas; `v11` são as aceleradas parado, cada uma mais alta; `v12_espirro` compara o espirro v12 (primeiro) com o antigo; `v20_app` mostra as trocas rápidas (espirro curto) e uma troca lenta (espirro longo); `v22_app` é o app atual: trocas rápidas até a 4ª, pé fora em giro alto (11,5 s) e três reduções freando (14,3, 15,6 e 16,9 s); `versao2_app` é a mesma sequência na versão 2 (áudio do ChatGPT); `v22_app_estereo` é o `v22_app` em estéreo natural; `v26_app_estereo` é a mesma sequência com a partida nova (estrondo ao pegar) e a marcha lenta em ~1100 rpm. |
 | `app2/RB26_app_v2.html`, `app2/index.html` | **Versão 2** do app (cores roxas, selo "VERSÃO 2"): mesma física e mesmos controles, som do áudio do ChatGPT. |
 | `motor2/` | O motor de som da versão 2: `dsp_v2.js` (toca o áudio pelo giro), `mapa_v2.js` (o giro medido em cada trecho do áudio) e `audio_v2.js` (o áudio, em MP3 mono embutido). |
-| `ferramentas/` | Scripts para gerar os áudios offline e para calibrar o timbre. `mapa_v2.py` gera o mapa da versão 2. |
+| `ferramentas/` | Scripts para gerar os áudios offline e para calibrar o timbre. `mapa_v2.py` gera o mapa da versão 2. `recria_partida.py` gera a partida. |
 
 ## App de teste
 
@@ -38,6 +39,8 @@ Abra o `app/RB26_app.html` no navegador.
 | Reduzir marcha | **▼ Reduzir** | `Q` |
 | Neutro | **N** | `N` |
 
+- **Partida (v26):** ao tocar em **Ligar**, o motor de partida gira por ~0,9 s ("rrr-rrr", som recriado de uma gravação real). Quando o motor pega, vem o **estrondo**: o giro sobe rápido até ~2400 rpm com força total e assenta na marcha lenta em ~1,3 s. Se você acelerar durante o estrondo, o acelerador assume. Desligar no meio do arranque corta o som.
+- **Marcha lenta:** ~1100 rpm (na versão 1).
 - **Embreagem automática:** ela patina na saída (o motor sobe para uns 3800 rpm), corta o acelerador durante a troca e casa o giro ao engatar. Ao reduzir, o giro sobe sozinho.
 - **Freio-motor:** com o pé fora e o carro engatado, o motor continua "berrando" enquanto o giro cai, uns 3 dB abaixo do motor acelerando. Em ponto morto o motor gira solto, mais baixo.
 - **Redução com "vrum":** ao reduzir andando, o app dá uma acelerada sozinho até o giro da marcha de baixo, com o som em força total.
@@ -79,7 +82,7 @@ Abra o `app2/RB26_app_v2.html`. Os controles e a física são os mesmos da vers�
 
 ## Como usar num site ou jogo
 
-1. Carregue `motor/dsp.js`, `motor/espirro_rb26.js` e `motor/perfil_rb26.js` na página, nessa ordem.
+1. Carregue `motor/dsp.js`, `motor/espirro_rb26.js`, `motor/partida_rb26.js` (opcional) e `motor/perfil_rb26.js` na página, nessa ordem.
 2. Crie o *AudioWorklet* do mesmo jeito que o `exemplo/index.html` faz: veja a função `codigoWorklet()`.
 3. A cada quadro do jogo, envie o estado do motor:
 
@@ -88,6 +91,8 @@ no.port.postMessage({ set: { rpm: 4500, load: 1 } });   // pé no fundo a 4500 r
 no.port.postMessage({ set: { rpm: 1000, load: 0.18 } }); // marcha lenta
 no.port.postMessage({ bov: 1.0 });                        // troca de marcha ou pé fora com turbo cheio: espirro
 no.port.postMessage({ bovCut: 1 });                       // o pé voltou no acelerador durante o espirro: corta (espirro curto)
+no.port.postMessage({ arranque: 1 });                     // girou a chave: toca a partida (precisa de motor/partida_rb26.js)
+no.port.postMessage({ pararPartida: 1 });                 // desistiu antes de pegar: a partida some em 20 ms
 ```
 
 ### Entradas do motor (`set`)
@@ -141,6 +146,7 @@ O som é definido pelos parâmetros de `motor/perfil_rb26.js`. Os principais:
 | v21 – v22 | Freio-motor: ao tirar o pé e ao reduzir, o motor continua "berrando" enquanto desacelera (antes ficava 23 dB abaixo, quase sumia). Nas reduções, o "vrum" sai em força total. As trocas com o pé no fundo e as aceleradas paradas ficaram iguais à v20. **É a versão atual.** |
 | V2 (app) | Segunda versão do app, com o som do áudio do ChatGPT (`app2/`). A versão 1 continua igual. |
 | v22 estéreo | A versão 1 ficou em estéreo: ronco no centro e ambiência com reflexos diferentes em cada lado. O botão **Som** escolhe entre natural, aberto e mono. |
+| v26 | Partida nova na versão 1: o arranque recriado de uma gravação real e, quando pega, o estrondo (sobe a ~2400 rpm com força e assenta). A marcha lenta subiu para ~1100 rpm. A versão 2 continua igual. |
 
 ## Ferramentas
 
@@ -156,6 +162,10 @@ python ferramentas/gerar_audio.py completo   teste.wav '{"chAmp":0.4}'   # testa
 
 **Calibrar o timbre.** Os scripts de `ferramentas/analise/` medem ordens do motor, equilíbrio de graves e agudos, o "tiu" e o volume. Eles comparam o som com os vídeos de referência.
 
+**Recriar a partida.** `ferramentas/recria_partida.py` lê a gravação de referência (WAV 48 kHz) e gera o `motor/partida_rb26.js`. Ele usa só o espectro da gravação e reconstrói a onda do zero, com semente fixa. Depois sobe o arranque em 10 dB e deixa a amostra sair suave logo depois que o motor pega, quando o RB26 sintetizado assume.
+
 ## Observação
 
 Os áudios de referência (cenas do filme e vídeos do YouTube) **não estão incluídos**, porque têm direitos autorais. Eles foram usados só para medir e comparar. Todo o som deste repositório é gerado do zero pelo código. O espirro foi recriado a partir de medidas (a nota e o volume por faixa de frequência), com ruído e tom sintetizados: não é um recorte do filme.
+
+A partida da versão 1 (`motor/partida_rb26.js`) foi recriada a partir do espectro de ["Car Starting/Ignition On and Off with Idle - Exhaust Mic"](https://freesound.org/s/754779/), de **EvanBoyerman** (Freesound), licença [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). A gravação original não está no repositório. A onda foi reconstruída (fase nova), o arranque ficou 10 dB mais alto e o som sai logo depois que o motor pega.

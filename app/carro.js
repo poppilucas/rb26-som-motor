@@ -10,6 +10,11 @@ class Carro{
     this.cargaTroca=0.55; this.quedaTroca=0.05; // som durante a troca com o pe no fundo: o ronco continua (como no filme)
     // espirro curto x longo: se o pe volta enquanto o espirro toca (troca rapida), a valvula fecha e o espirro e cortado
     this.reducao=false; this.blip=0.35; this.blipAtivo=0; this.pedal=0; // reducao: acelerada rapida durante a troca para casar o giro ("vrum")
+    // partida (v26, versao 1): o arranque vem de uma amostra (motor de partida + primeiras explosoes); quando pega, o motor sobe
+    // rapido com carga (o "estrondo") e assenta na lenta. null nos dois = partida antiga (versao 2).
+    this.amostraPartida=null; // {pegou: s ate pegar, rpmPega: giro na hora que pega}
+    this.estrondo=null;       // {pico: rpm, subida: s, carga, tau: s da descida, dur: s ate a lenta assumir}
+    this.angPartida=0; this.pegada=null; this.cargaPegada=0; this.rpm0=0;
     this.espT=-1; this.espCortado=false; this.espMin=0.15; this.espDur=0.5; this.espCorteAntes=0.04;
   }
   torque(rpm){ // curva do RB26 (Nm) sem turbo; o turbo multiplica
@@ -20,8 +25,8 @@ class Carro{
   atrito(rpm){return 40+0.02*rpm;}                   // perdas com o pe fora (freio-motor)
   relacao(m){return this.marchas[m-1]*this.dif;}
   rpmRoda(m){return m>0? this.v/this.raio*this.relacao(m)*60/(2*Math.PI) : 0;}
-  ligar(){ if(!this.ligado&&this.partida<=0){this.partida=1.0;} }
-  desligar(){ this.ligado=false; this.partida=0; }
+  ligar(){ if(!this.ligado&&this.partida<=0){ const A=this.amostraPartida; this.partida=A?A.pegou:1.0; this.angPartida=0; if(A) this.eventos.push({arranque:1}); } }
+  desligar(){ if(this.partida>0&&this.amostraPartida){ this.eventos.push({pararPartida:1}); this.rpm=0; } this.ligado=false; this.partida=0; this.pegada=null; }
   subir(){ if(this.marcha<6) this.trocar(this.marcha+1); }
   reduzir(){
     if(this.marcha>1){
@@ -52,8 +57,12 @@ class Carro{
     this.acelAnt=acel;
     if(this.avisoT>0){this.avisoT-=dt; if(this.avisoT<=0)this.aviso='';}
     // partida
-    if(this.partida>0){ this.partida-=dt; this.rpm=220+30*Math.sin(performance.now()/25);
-      if(this.partida<=0){this.ligado=true; this.rpm=1700;} }
+    if(this.partida>0){ this.partida-=dt; const A=this.amostraPartida;
+      if(A){ this.angPartida+=Math.max(30,this.rpm)/60*dt; // arranque a ~230 rpm, que cai um pouco a cada compressao (3 por volta)
+        this.rpm=230*Math.min(1,(A.pegou-this.partida)/0.12)*(1-0.3*Math.pow(Math.max(0,Math.sin(Math.PI*3*this.angPartida)),4)); }
+      else this.rpm=220+30*Math.sin(performance.now()/25);
+      if(this.partida<=0){ this.ligado=true;
+        if(this.estrondo){ this.pegada=0; this.rpm0=Math.max(this.rpm,(A&&A.rpmPega)||0); } else this.rpm=1700; } }
     // acelerador efetivo: corte na troca, corte de giro, controle de marcha lenta
     if(this.rpm>this.limite) this.corte=true; else if(this.rpm<this.limite-200) this.corte=false;
     let thr=this.ligado&&this.troca<=0&&!this.corte? acel:0;
@@ -96,17 +105,25 @@ class Carro{
       if(this.partida<=0){ const dw=(Tmotor-Tcarga)/this.Ieng*dt; this.rpm=Math.max(0,this.rpm+dw*w2rpm); }
     }
     if(!this.ligado&&this.partida<=0) this.rpm=Math.max(0,this.rpm-this.rpm*3*dt-200*dt);
+    if(this.pegada!==null){ // "pegou": sobe rapido com carga (estrondo) e assenta na lenta; o acelerador assume se for pisado
+      const E=this.estrondo; this.pegada+=dt; const t=this.pegada;
+      if(!this.ligado||acel>0.05||(m>0&&this.embreagem!=='aberta')) this.pegada=null;
+      else { if(t<E.subida){ const u=t/E.subida; this.rpm=this.rpm0+(E.pico-this.rpm0)*(1-(1-u)*(1-u)); this.cargaPegada=E.carga; }
+             else { const v=t-E.subida, w=Math.min(1,Math.max(0,(E.dur-t)/(E.dur-E.subida-0.25))); // no fim a fisica da lenta assume aos poucos
+                    this.rpm=w*(this.lenta+(E.pico-this.lenta)*Math.exp(-v/E.tau))+(1-w)*this.rpm; this.cargaPegada=0.18+(E.carga-0.18)*Math.exp(-v/0.07); }
+             if(t>=E.dur) this.pegada=null; } }
     // turbo: so enche com carga de verdade (em marcha)
     const comCarga=this.embreagem!=='aberta'?1:0.15;
     const alvoB=thr*comCarga*Math.max(0,Math.min(1,(this.rpm-2200)/2600));
     this.boost+=(alvoB-this.boost)*Math.min(1,dt/(alvoB>this.boost?0.5:0.12));
     // carga que vai para o som
     this.carga=this.corte?0:(this.ligado? Math.max(thr, (acel<0.05&&this.rpm<1300)?0.18:0) : 0.03);
+    if(this.pegada!==null) this.carga=Math.max(this.carga,this.cargaPegada);
     if(this.blipAtivo>0&&this.ligado) this.carga=Math.max(this.carga,this.blipSom||1); // o "vrum" da reducao soa com forca total
     // troca com o pe no fundo: o motor nao fica mudo; so uma queda curta no instante do "tsiu"
     if(this.ligado&&this.troca>0&&m>0&&acel>0.5) this.carga=(this.trocaDur-this.troca)<this.quedaTroca?0.05:this.cargaTroca;
   }
-  som(){ return {rpm:this.rpm, load:this.carga, boost:this.boost, speed:this.v*3.6, starter:this.partida>0?1:0, master:(this.ligado||this.partida>0||this.rpm>150)?1:0, ov:this.freioMotor()?1:0}; }
+  som(){ return {rpm:this.rpm, load:this.carga, boost:this.boost, speed:this.v*3.6, starter:(this.partida>0&&!this.amostraPartida)?1:0, master:(this.amostraPartida&&this.partida>0)?0:((this.ligado||this.partida>0||this.rpm>150)?1:0), ov:this.freioMotor()?1:0}; }
   // freio-motor: pe fora com o carro engatado (ou reduzindo) -> o motor "berra" enquanto o giro cai.
   // Em ponto morto e na troca para cima com o pe fora o motor gira solto, como na v20.
   freioMotor(){ return this.ligado&&(this.pedal||0)<0.2&&this.marcha>0&&(this.embreagem==='fechada'||(this.reducao&&this.troca>0)); }
