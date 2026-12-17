@@ -32,9 +32,12 @@
  button.ativo{filter:brightness(1.7);transform:scale(.98)}
  button:disabled{opacity:.35}
  .dica{font-size:11px;color:#6c7a90;text-align:center}
+ .sub{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12px;margin-top:-6px;white-space:nowrap}
+ .sub a{color:#c4b5fd;text-decoration:none;font-weight:700}
+ #est{background:#2a3242;padding:5px 10px;font-size:12px;font-weight:700;border-radius:999px;touch-action:manipulation}
 </style></head><body>
 <header><h1>Skyline R34 · RB26 · teste de som</h1><button id="ligar">Ligar</button></header>
-<div style="text-align:right;font-size:12px;margin-top:-6px"><a href="../app2/RB26_app_v2.html" style="color:#c4b5fd;text-decoration:none;font-weight:700">Versão 2 (áudio ChatGPT) →</a></div>
+<div class="sub"><button id="est">Som: estéreo natural</button><a href="../app2/RB26_app_v2.html">Versão 2 →</a></div>
 <div class="painel">
   <div class="linha">
     <div id="rpm">0 <small>rpm</small></div>
@@ -61,6 +64,7 @@
 <script src="../motor/dsp.js"></script>
 <script src="../motor/espirro_rb26.js"></script>
 <script src="../motor/perfil_rb26.js"></script>
+<script src="../motor/estereo.js"></script>
 <script src="carro.js"></script>
 <script>
 // ---------- audio: o motor de som roda num AudioWorklet ----------
@@ -75,15 +79,27 @@ function codigoWorklet(){
   registerProcessor('rb26',RB26Proc);`);
   return 'data:application/javascript;base64,'+btoa(unescape(encodeURIComponent(partes.join('\n'))));
 }
-let ctx=null,no=null,analisador=null;
+let ctx=null,no=null,analisador=null,vol=null,seco=null,conv=null,molhado=null;
+// estereo: o ronco seco no centro + ambiencia (reflexos diferentes em cada lado). natural / aberto / mono
+const MODOS=['natural','aberto','mono'], NOMES={natural:'estéreo natural',aberto:'estéreo aberto',mono:'mono'};
+let modoEst=null; try{ modoEst=localStorage.getItem('rb26_estereo'); }catch(e){} if(!MODOS.includes(modoEst)) modoEst='natural';
+function aplicarEstereo(){
+  document.getElementById('est').textContent='Som: '+NOMES[modoEst];
+  if(!ctx) return;
+  if(modoEst==='mono'){ molhado.gain.value=0; seco.gain.value=1; return; }
+  const op=RB26_ESTEREO[modoEst], [L,R]=irEstereo(ctx.sampleRate,op), b=ctx.createBuffer(2,L.length,ctx.sampleRate);
+  b.getChannelData(0).set(L); b.getChannelData(1).set(R); conv.buffer=b; seco.gain.value=op.seco; molhado.gain.value=op.molhado;
+}
 async function iniciarAudio(){
   if(ctx){ if(ctx.state!=='running') await ctx.resume(); return; }
   try{ if(navigator.audioSession) navigator.audioSession.type='playback'; }catch(e){} // iPhone: toca mesmo no modo silencioso
   ctx=new (window.AudioContext||window.webkitAudioContext)({latencyHint:'interactive'});
   await ctx.audioWorklet.addModule(codigoWorklet());
   no=new AudioWorkletNode(ctx,'rb26',{outputChannelCount:[2]});
-  const vol=new GainNode(ctx,{gain:0.7}); analisador=new AnalyserNode(ctx,{fftSize:2048});
-  no.connect(vol).connect(analisador).connect(ctx.destination);
+  vol=new GainNode(ctx,{gain:0.7}); analisador=new AnalyserNode(ctx,{fftSize:2048});
+  seco=ctx.createGain(); molhado=ctx.createGain(); conv=ctx.createConvolver(); conv.normalize=false;
+  no.connect(seco).connect(vol); no.connect(conv).connect(molhado).connect(vol); aplicarEstereo();
+  vol.connect(analisador).connect(ctx.destination);
   await ctx.resume();
 }
 // ---------- controles ----------
@@ -97,6 +113,8 @@ function segurar(id,campo){
 }
 segurar('acel','acel'); segurar('freio','freio');
 const toque=(id,fn)=>$(id).addEventListener('pointerdown',e=>{e.preventDefault();fn();const b=$(id);b.classList.add('ativo');setTimeout(()=>b.classList.remove('ativo'),150);});
+$('est').addEventListener('click',()=>{ modoEst=MODOS[(MODOS.indexOf(modoEst)+1)%MODOS.length]; try{ localStorage.setItem('rb26_estereo',modoEst); }catch(e){} aplicarEstereo(); });
+aplicarEstereo();
 toque('subir',()=>carro.subir()); toque('reduzir',()=>carro.reduzir()); toque('neutro',()=>carro.neutro());
 async function ligarDesligar(){
   await iniciarAudio();

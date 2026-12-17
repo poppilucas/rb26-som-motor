@@ -15,11 +15,12 @@ Na versão 1, Você informa o giro (rpm) e o quanto o acelerador está pisado, e
 |---|---|
 | `motor/dsp.js` | O motor de som: o sintetizador em JavaScript. |
 | `motor/perfil_rb26.js` | O timbre do RB26: ronco v10, espirro e turbina v20, freio-motor v22. |
+| `motor/estereo.js` | A ambiência estéreo da versão 1: reflexos diferentes na esquerda e na direita, com o ronco no centro. |
 | `motor/espirro_rb26.js` | O espirro (válvula de alívio) recriado a partir das medidas do filme: o "tiu" que cai de ~770 para ~580 Hz e o "pshh" do ar. |
 | `app/RB26_app.html` | **App de teste completo**, num arquivo só. Tem partida, acelerador, freio, câmbio de 6 marchas (subir, reduzir e neutro), conta-giros, velocímetro e turbo. Abra no navegador. |
 | `app/index.html`, `app/carro.js` | O mesmo app em arquivos separados. A física básica do carro fica em `carro.js`. |
 | `exemplo/index.html` | Teste mínimo ao vivo: clique em **Ligar o motor** e **segure para acelerar** (ou segure a barra de espaço). |
-| `audio/` | Os MP3 de demonstração: `v10` é a sequência completa com partida, aceleradas e trocas; `v11` são as aceleradas parado, cada uma mais alta; `v12_espirro` compara o espirro v12 (primeiro) com o antigo; `v20_app` mostra as trocas rápidas (espirro curto) e uma troca lenta (espirro longo); `v22_app` é o app atual: trocas rápidas até a 4ª, pé fora em giro alto (11,5 s) e três reduções freando (14,3, 15,6 e 16,9 s); `versao2_app` é a mesma sequência na versão 2 (áudio do ChatGPT). |
+| `audio/` | Os MP3 de demonstração: `v10` é a sequência completa com partida, aceleradas e trocas; `v11` são as aceleradas parado, cada uma mais alta; `v12_espirro` compara o espirro v12 (primeiro) com o antigo; `v20_app` mostra as trocas rápidas (espirro curto) e uma troca lenta (espirro longo); `v22_app` é o app atual: trocas rápidas até a 4ª, pé fora em giro alto (11,5 s) e três reduções freando (14,3, 15,6 e 16,9 s); `versao2_app` é a mesma sequência na versão 2 (áudio do ChatGPT); `v22_app_estereo` é o `v22_app` em estéreo natural. |
 | `app2/RB26_app_v2.html`, `app2/index.html` | **Versão 2** do app (cores roxas, selo "VERSÃO 2"): mesma física e mesmos controles, som do áudio do ChatGPT. |
 | `motor2/` | O motor de som da versão 2: `dsp_v2.js` (toca o áudio pelo giro), `mapa_v2.js` (o giro medido em cada trecho do áudio) e `audio_v2.js` (o áudio, em MP3 mono embutido). |
 | `ferramentas/` | Scripts para gerar os áudios offline e para calibrar o timbre. `mapa_v2.py` gera o mapa da versão 2. |
@@ -46,6 +47,10 @@ Abra o `app/RB26_app.html` no navegador.
   - **Curto:** na troca rápida, com o pé no fundo. O pé volta quando a marcha entra, a válvula fecha e o espirro é cortado em ~0,3 s.
   - **Longo:** ao tirar o pé ou trocar devagar. O espirro toca inteiro, ~0,5 s.
 - **Turbina enchendo:** um "fsss" de ar que cresce no fim de cada marcha (giro alto e turbo cheio) e some no espirro.
+- **Estéreo:** o botão **Som** (abaixo do título) alterna entre *estéreo natural* (padrão), *estéreo aberto* e *mono*, e o app lembra a escolha.
+  - O ronco fica seco no centro, e uma ambiência curta (`motor/estereo.js`, tocada num `ConvolverNode`) traz reflexos diferentes em cada lado e uma cauda de 60 a 90 ms. O grave fica fora da ambiência.
+  - Somando os dois lados, o som volta praticamente ao mono.
+  - Correlação entre esquerda e direita: natural ≈ 0,9, aberto ≈ 0,8.
 - **Turbo:** só enche com o carro em marcha, sob carga. Acelerando parado em neutro não enche e não tem espirro.
 
 ## Versão 2 (áudio do ChatGPT)
@@ -135,6 +140,7 @@ O som é definido pelos parâmetros de `motor/perfil_rb26.js`. Os principais:
 | v20 | Espirro curto na troca rápida e longo ao tirar o pé ou trocar devagar. |
 | v21 – v22 | Freio-motor: ao tirar o pé e ao reduzir, o motor continua "berrando" enquanto desacelera (antes ficava 23 dB abaixo, quase sumia). Nas reduções, o "vrum" sai em força total. As trocas com o pé no fundo e as aceleradas paradas ficaram iguais à v20. **É a versão atual.** |
 | V2 (app) | Segunda versão do app, com o som do áudio do ChatGPT (`app2/`). A versão 1 continua igual. |
+| v22 estéreo | A versão 1 ficou em estéreo: ronco no centro e ambiência com reflexos diferentes em cada lado. O botão **Som** escolhe entre natural, aberto e mono. |
 
 ## Ferramentas
 
