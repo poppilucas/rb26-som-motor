@@ -215,7 +215,8 @@ class Carro{
     this.marcha=m; this.troca=m>0?this.trocaDur:0; this.embreagem='aberta'; this.aviso='';
   }
   espirro(){ // valvula de alivio: so com turbo cheio, e no maximo um por vez. curto: pe no fundo (troca rapida; usado na versao 2)
-    if(this.boost>0.3 && this.bovEspera<=0){ this.eventos.push({bov:Math.min(1.2,this.boost*1.2), curto:(this.pedal||0)>0.5?1:0}); this.bovEspera=0.6; this.espT=0; this.espCortado=false; }
+    if(this.boost>0.3 && this.rpm>=(this.espRpmMin||0) && this.bovEspera<=0){ // espRpmMin (v28): sem espirro em giro baixo
+      this.eventos.push({bov:Math.min(1.2,this.boost*1.2), curto:(this.pedal||0)>0.5?1:0}); this.bovEspera=0.6; this.espT=0; this.espCortado=false; }
   }
   passo(dt,ent){ // ent: {acel:0..1, freio:0..1}
     const acel=ent.acel||0, freio=ent.freio||0, w2rpm=60/(2*Math.PI);

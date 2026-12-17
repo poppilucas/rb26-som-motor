@@ -18,6 +18,12 @@ const RB26={cyl:6,
   tsAmp:0,sdAmp:0,vAmp:0,twAmp:0,   // sem o apito fino de 11 kHz
   // turbina enchendo (v19, suave): ar largo 1,3-12 kHz que cresce no fim da marcha (giro + pressao) e some no espirro
   spAmp:0.2679,spR0:4500,spR1:6500,spBp:2,spHP:1300,spLP:9000,spLP2:13000,spF0:3000,spF1:5000,spQ:1,spPk:3,spAtk:0.08,spRel:0.03,spCut:0.5,
+  // assovio da turbina enchendo (v28, versao H): tom que sobe com o giro (3,15 -> 7,5 kHz entre 4000 e 7300 rpm) e fica mais alto ate a troca;
+  // encorpado com 2 vozes desafinadas, uma oitava abaixo e um pouco de ar em volta; some no espirro e desce devagar quando solta o pe.
+  // tssX/tssW: o "tss" (ar da turbina acima) so entra depois da metade da subida do assovio.
+  asAmp:0.023,asF0:3150,asF1:7500,asR0:4000,asR1:7300,asDb:12,asIn:0.15,asB0:0.3,asB1:0.9,
+  asDet:0.8,asDetG:0.9,asDet2:-0.7,asDetG2:0.8,asSub:0.75,asNz:2.5,asNQ:4,
+  asDesc:0.5,asDescT:1.1,asDescTau:0.9,asDescLen:2.6,tssX:0.5,tssW:0.2,
   // freio-motor (v22): com o pe fora, o motor continua "berrando" enquanto o giro cai (uns 3 dB abaixo do acelerando).
   // ovLoad: carga minima do som com o pe fora; ovR0-ovR1: entra entre 1300 e 2300 rpm; ovTone: abre o abafador igual acelerando
   ovLoad:0.6,ovR0:1300,ovR1:2300,ovTone:1.0,

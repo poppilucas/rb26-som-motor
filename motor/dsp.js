@@ -30,6 +30,7 @@ class EngineDSP{
     this.esp=P.esp&&P.esp.b64?EngineDSP.b64i16(P.esp.b64,P.esp.pico||1):null;this.espRate=P.esp?(P.esp.sr||48000)/sr:1;this.espPos=1e9;this.espG=0;this.espCut=-1;
     // partida (v26): arranque gravado (motor de partida + primeiras explosoes); o motor sintetizado entra logo depois que pega
     this.pt=P.partida&&P.partida.b64?EngineDSP.b64i16(P.partida.b64,P.partida.pico||1):null;this.ptRate=P.partida?(P.partida.sr||48000)/sr:1;this.ptPos=1e9;this.ptT=-1;this.ptCut=-1;
+    this.asPh=0;this.asEnv=0;this.asF=0;this.asKa=k(P.asAtk||0.12);this.asKr=k(P.asRel||0.04);this.asKf=k(P.asTauF||0.12);this.asW1=Math.random();this.asW2=Math.random();this.asN=0;this.asNK=k(0.08);this.adT=9;this.adF=0;this.adA=0;this.adPh=0;this.adArm=0;this.adKa=k(0.06);this.asPk=0;this.asPkF=0;this.asPh2=Math.random();this.asPh3=0;this.adPh2=Math.random();this.adPh3=0;this.asPh4=Math.random();this.adPh4=Math.random();this.adCur=0;this.adFd=0;this.asBP=bqNew();this.asNc=0;this.asPkD=Math.exp(-1/(0.3*sr));this.adLow=0;this.adG=0;
     this.spH=bqNew();this.spH2=bqNew();this.spL=bqNew();this.spL2=bqNew();this.spP=bqNew();this.spEnv=0;this.spKa=k(P.spAtk||0.08);this.spKr=k(P.spRel||0.03);
     if(P.spAmp){bqSet(this.spH,2,P.spHP||1300,0.7,sr);bqSet(this.spH2,2,P.spHP||1300,0.7,sr);bqSet(this.spL,0,P.spLP||9000,0.7,sr);bqSet(this.spL2,0,P.spLP2||13000,0.7,sr);}
     this.tbF=bqNew();this.tbL=bqNew();this.tbN=0;this.tsH=bqNew();this.tsH2=bqNew();this.tsL=bqNew();if(P.tsAmp){bqSet(this.tsH,2,P.tsHP||3000,0.7,sr);bqSet(this.tsH2,2,P.tsHP||3000,0.7,sr);bqSet(this.tsL,0,P.tsLP||9000,0.7,sr);}if(P.tbAmp){bqSet(this.tbF,1,P.tbF0,P.tbQ,sr);bqSet(this.tbL,0,P.tbLP||3000,0.7,sr);}
@@ -113,9 +114,40 @@ class EngineDSP{
       }
       if(P.spAmp){ // turbina enchendo: ar largo 1.3-12 kHz que cresce com giro e pressao perto da troca; some no espirro
         const sm=x=>x<=0?0:x>=1?1:x*x*(3-2*x);
-        const g=sm((rpm-P.spR0)/(P.spR1-P.spR0))*Math.pow(Math.max(0,b),P.spBp||2)*Math.min(1,load*1.25)*(this.bvT<(P.spCut||0.5)?0:1);
+        const gTs=P.tssX!=null?sm(((rpm-(P.asR0||4000))/((P.asR1||7300)-(P.asR0||4000))-P.tssX)/(P.tssW||0.2)):1; // v28c: sem "tss" ate a metade da turbina enchendo
+        const g=gTs*sm((rpm-P.spR0)/(P.spR1-P.spR0))*Math.pow(Math.max(0,b),P.spBp||2)*Math.min(1,load*1.25)*(this.bvT<(P.spCut||0.5)?0:1);
         this.spEnv+=(g-this.spEnv)*(g>this.spEnv?this.spKa:this.spKr);
         if(this.spEnv>1e-4){let v=bqRun(this.spH2,bqRun(this.spH,Math.random()*2-1)); v=bqRun(this.spP,bqRun(this.spL2,bqRun(this.spL,v))); s+=v*this.spEnv*P.spAmp;}
+      }
+      this.asLast=0;
+      if(P.asAmp){ // v28 assovio da turbina enchendo: tom que sobe junto com o giro e a pressao (filme ~8.5->12.5 kHz no fim da marcha); some no espirro
+        const sm=x=>x<=0?0:x>=1?1:x*x*(3-2*x), xr=Math.min(1,Math.max(0,(rpm-P.asR0)/(P.asR1-P.asR0)));
+        const vivo=this.bvT<(P.asCut||0.5)?0:1, gB=sm((b-(P.asB0!=null?P.asB0:0.3))/((P.asB1||0.9)-(P.asB0!=null?P.asB0:0.3)));
+        const g=sm(Math.min(1,(rpm-P.asR0)/((P.asIn||0.2)*(P.asR1-P.asR0))))*Math.pow(10,-(P.asDb||12)*(1-xr)/20)*gB*Math.min(1,load*1.25)*vivo;
+        this.asEnv+=(g-this.asEnv)*(g>this.asEnv?this.asKa:this.asKr);
+        this.asF+=((P.asF0+(P.asF1-P.asF0)*xr)-this.asF)*this.asKf;
+        // tremida lenta da rotacao da turbina (medida: ~70-140 Hz rms em volta da curva)
+        this.asW1+=5.3*isr; if(this.asW1>=1)this.asW1-=1; this.asW2+=8.9*isr; if(this.asW2>=1)this.asW2-=1; this.asN+=(n1-this.asN)*this.asNK;
+        const wob=1+(P.asWob!=null?P.asWob:0.006)*(0.5*Math.sin(TAU*this.asW1)+0.35*Math.sin(TAU*this.asW2)+2.5*this.asN);
+        if(P.asDesc){ // turbina perdendo giro depois de soltar o pe: o assovio desce devagar (carro real: ~7 -> 2 kHz em ~3 s)
+          if(this.asEnv>=this.asPk){this.asPk=this.asEnv;this.asPkF=this.asF;} else this.asPk*=this.asPkD;
+          this.adLow=load<0.3?this.adLow+isr:0; // so quando solta o pe (na troca rapida a carga fica em .55)
+          if(this.adLow>0.12&&this.asPk>0.25&&this.adArm===0){this.adArm=1;this.adT=0;this.adF=this.asPkF;this.adA=this.asPk;this.adG=0;}
+          if(this.adArm&&this.asEnv>0.3)this.adArm=0;
+        }
+        // corpo (v28b): 2a voz desafinada (asDet %, asDetG), oitava abaixo (asSub) e ar em volta do tom (ruido em banda estreita, asNz)
+        const dt=1+(P.asDet||0)/100, dG=P.asDetG||0, sb=P.asSub||0, dt2=1+(P.asDet2||0)/100, dG2=P.asDetG2||0;
+        if(this.asEnv>1e-4){this.asPh+=this.asF*wob*isr; if(this.asPh>=1)this.asPh-=1; this.asPh2+=this.asF*dt*wob*isr; if(this.asPh2>=1)this.asPh2-=1; this.asPh3+=0.5*this.asF*wob*isr; if(this.asPh3>=1)this.asPh3-=1;
+          this.asPh4+=this.asF*dt2*wob*isr; if(this.asPh4>=1)this.asPh4-=1;
+          const av=(Math.sin(TAU*this.asPh)+dG*Math.sin(TAU*this.asPh2)+dG2*Math.sin(TAU*this.asPh4)+sb*Math.sin(TAU*this.asPh3))*this.asEnv*P.asAmp; s+=av; this.asLast+=av;}
+        if(P.asDesc&&this.adT<P.asDescLen){ const fd=this.adF/(1+this.adT/(P.asDescT||1.1)); this.adG+=(1-this.adG)*this.adKa;
+          const ad=this.adA*this.adG*Math.exp(-this.adT/(P.asDescTau||0.8))*(1-this.asEnv)*(this.adT>P.asDescLen-0.3?(P.asDescLen-this.adT)/0.3:1);
+          this.adPh+=fd*wob*isr; if(this.adPh>=1)this.adPh-=1; this.adPh2+=fd*dt*wob*isr; if(this.adPh2>=1)this.adPh2-=1; this.adPh3+=0.5*fd*wob*isr; if(this.adPh3>=1)this.adPh3-=1;
+          this.adPh4+=fd*dt2*wob*isr; if(this.adPh4>=1)this.adPh4-=1;
+          const dv=(Math.sin(TAU*this.adPh)+dG*Math.sin(TAU*this.adPh2)+dG2*Math.sin(TAU*this.adPh4)+sb*Math.sin(TAU*this.adPh3))*ad*P.asAmp*P.asDesc; s+=dv; this.asLast+=dv; this.adT+=isr; this.adCur=ad*P.asDesc; this.adFd=fd; }
+        else this.adCur=0;
+        if(P.asNz){ const eN=this.asEnv*(P.tssX!=null?sm((xr-P.tssX)/(P.tssW||0.2)):1)+this.adCur; if(eN>1e-4){ if((this.asNc++&31)===0) bqSet(this.asBP,1,this.asEnv>=this.adCur?this.asF:this.adFd,P.asNQ||5,sr);
+          const nv=bqRun(this.asBP,n2)*P.asNz*eN*P.asAmp; s+=nv; this.asLast+=nv; } }
       }
       if(this.bov>1e-4){this.bovA+=(1-this.bovA)*this.bovK;
         const fl=1+P.bovFlutter*Math.sin(TAU*this.theta*3);
@@ -186,6 +218,7 @@ class EngineDSP{
         if(this.ptCut>=0){ ptv*=Math.max(0,1-this.ptCut/0.02); this.ptCut+=isr; if(this.ptCut>=0.02){this.ptT=-1;this.ptPos=1e9;} }
         else { this.ptT+=isr; if(this.ptT>=b&&this.ptPos>=this.pt.length-1)this.ptT=-1; } }
       out[i]=c.master*(Math.tanh(s*.9)+esv)*gS+ptv;
+      if(P.asSolo) out[i]=c.master*0.9*this.asLast*gS; // so para medir o nivel do assovio
     }
   }
 }
