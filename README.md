@@ -2,7 +2,12 @@
 
 Este repositório guarda o som do motor de um **Nissan Skyline R34 GT-R com RB26 de turbo único e escapamento HKS**, no estilo do filme *2 Fast 2 Furious*.
 
-O som **não é uma gravação**. Ele é **gerado por código, ao vivo**. Você informa o giro (rpm) e o quanto o acelerador está pisado, e o motor produz o ronco na hora. Por isso dá pra usar o mesmo motor num site ou num jogo: quando o jogador acelera, o som acompanha.
+Há **duas versões** do app, para comparar:
+
+- **Versão 1** (`app/`): o som **não é uma gravação**. Ele é **gerado por código, ao vivo**.
+- **Versão 2** (`app2/`, cores roxas): o som vem do áudio **"ChatGPT_R34_RB26_HKS_Teste_02"**, tocado ao vivo conforme o giro e o acelerador. Veja [Versão 2](#versão-2-áudio-do-chatgpt).
+
+Na versão 1, Você informa o giro (rpm) e o quanto o acelerador está pisado, e o motor produz o ronco na hora. Por isso dá pra usar o mesmo motor num site ou num jogo: quando o jogador acelera, o som acompanha.
 
 ## O que tem aqui
 
@@ -14,8 +19,10 @@ O som **não é uma gravação**. Ele é **gerado por código, ao vivo**. Você 
 | `app/RB26_app.html` | **App de teste completo**, num arquivo só. Tem partida, acelerador, freio, câmbio de 6 marchas (subir, reduzir e neutro), conta-giros, velocímetro e turbo. Abra no navegador. |
 | `app/index.html`, `app/carro.js` | O mesmo app em arquivos separados. A física básica do carro fica em `carro.js`. |
 | `exemplo/index.html` | Teste mínimo ao vivo: clique em **Ligar o motor** e **segure para acelerar** (ou segure a barra de espaço). |
-| `audio/` | Os MP3 de demonstração: `v10` é a sequência completa com partida, aceleradas e trocas; `v11` são as aceleradas parado, cada uma mais alta; `v12_espirro` compara o espirro v12 (primeiro) com o antigo; `v20_app` mostra as trocas rápidas (espirro curto) e uma troca lenta (espirro longo); `v22_app` é o app atual: trocas rápidas até a 4ª, pé fora em giro alto (11,5 s) e três reduções freando (14,3, 15,6 e 16,9 s). |
-| `ferramentas/` | Scripts para gerar os áudios offline e para calibrar o timbre. |
+| `audio/` | Os MP3 de demonstração: `v10` é a sequência completa com partida, aceleradas e trocas; `v11` são as aceleradas parado, cada uma mais alta; `v12_espirro` compara o espirro v12 (primeiro) com o antigo; `v20_app` mostra as trocas rápidas (espirro curto) e uma troca lenta (espirro longo); `v22_app` é o app atual: trocas rápidas até a 4ª, pé fora em giro alto (11,5 s) e três reduções freando (14,3, 15,6 e 16,9 s); `versao2_app` é a mesma sequência na versão 2 (áudio do ChatGPT). |
+| `app2/RB26_app_v2.html`, `app2/index.html` | **Versão 2** do app (cores roxas, selo "VERSÃO 2"): mesma física e mesmos controles, som do áudio do ChatGPT. |
+| `motor2/` | O motor de som da versão 2: `dsp_v2.js` (toca o áudio pelo giro), `mapa_v2.js` (o giro medido em cada trecho do áudio) e `audio_v2.js` (o áudio, em MP3 mono embutido). |
+| `ferramentas/` | Scripts para gerar os áudios offline e para calibrar o timbre. `mapa_v2.py` gera o mapa da versão 2. |
 
 ## App de teste
 
@@ -40,6 +47,30 @@ Abra o `app/RB26_app.html` no navegador.
   - **Longo:** ao tirar o pé ou trocar devagar. O espirro toca inteiro, ~0,5 s.
 - **Turbina enchendo:** um "fsss" de ar que cresce no fim de cada marcha (giro alto e turbo cheio) e some no espirro.
 - **Turbo:** só enche com o carro em marcha, sob carga. Acelerando parado em neutro não enche e não tem espirro.
+
+## Versão 2 (áudio do ChatGPT)
+
+Abra o `app2/RB26_app_v2.html`. Os controles e a física são os mesmos da versão 1. O que muda é de onde sai o som.
+
+- **O áudio:** `ChatGPT_R34_RB26_HKS_Teste_02.mp3`, 27 s, com partida, marcha lenta, aceleradas, saída, três marchas, pé fora, reduções e dois espirros isolados no fim.
+- **O mapa:** o giro foi medido a cada 5 ms pela frequência das explosões (giro ÷ 20) e o áudio foi dividido em trechos.
+
+| Trecho do áudio | Giro | Usado quando |
+|---|---|---|
+| Saída e 1ª, 2ª e 3ª acelerando (7,1 – 16 s) | 1550 – 7850 rpm | pé no acelerador |
+| Pé fora e reduções (16,5 – 22,3 s) | 7700 – 890 rpm | pé fora |
+| Marcha lenta (22,4 – 24,7 s) | ~990 rpm | parado |
+| Arranque e "pegou" (0 – 1,05 s) | – | partida |
+| Espirro curto (25,3 s) e longo (26,4 s) | – | troca rápida / tirar o pé |
+
+- **Como toca:**
+  - O som sai em pedaços de 2 ciclos do motor (4 voltas), cortados no limite do ciclo e sobrepostos com janela.
+  - Se o giro pedido existe no trecho em que o som está, o áudio segue tocando como no original.
+  - Se não existe, o som pula para o ponto do áudio com o giro mais próximo e corrige o tom.
+  - Acelerando e com o pé fora são duas camadas que se misturam conforme o acelerador.
+  - Em ponto morto, com o pé fora, o som fica 3 dB mais baixo.
+- **Espirro:** o carro avisa se a troca é rápida, com o pé no fundo (`curto: 1` no evento `bov`). Na troca rápida toca o espirro curto do áudio. Ao tirar o pé ou trocar devagar, toca o longo, que é cortado se o pé voltar.
+- **Áudio dentro do app:** o MP3 vai embutido em base64. O navegador decodifica o áudio ao tocar em **Ligar**, e por isso o app de arquivo único tem ~900 KB.
 
 ## Como usar num site ou jogo
 
@@ -103,6 +134,7 @@ O som é definido pelos parâmetros de `motor/perfil_rb26.js`. Os principais:
 | v19 | Turbina enchendo antes da troca, como no filme (versão suave). |
 | v20 | Espirro curto na troca rápida e longo ao tirar o pé ou trocar devagar. |
 | v21 – v22 | Freio-motor: ao tirar o pé e ao reduzir, o motor continua "berrando" enquanto desacelera (antes ficava 23 dB abaixo, quase sumia). Nas reduções, o "vrum" sai em força total. As trocas com o pé no fundo e as aceleradas paradas ficaram iguais à v20. **É a versão atual.** |
+| V2 (app) | Segunda versão do app, com o som do áudio do ChatGPT (`app2/`). A versão 1 continua igual. |
 
 ## Ferramentas
 

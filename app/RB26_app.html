@@ -34,6 +34,7 @@
  .dica{font-size:11px;color:#6c7a90;text-align:center}
 </style></head><body>
 <header><h1>Skyline R34 · RB26 · teste de som</h1><button id="ligar">Ligar</button></header>
+<div style="text-align:right;font-size:12px;margin-top:-6px"><a href="../app2/RB26_app_v2.html" style="color:#c4b5fd;text-decoration:none;font-weight:700">Versão 2 (áudio ChatGPT) →</a></div>
 <div class="painel">
   <div class="linha">
     <div id="rpm">0 <small>rpm</small></div>
@@ -314,8 +315,8 @@ class Carro{
     this.reducao=m>0&&m<this.marcha&&this.v>2;
     this.marcha=m; this.troca=m>0?this.trocaDur:0; this.embreagem='aberta'; this.aviso='';
   }
-  espirro(){ // valvula de alivio: so com turbo cheio, e no maximo um por vez
-    if(this.boost>0.3 && this.bovEspera<=0){ this.eventos.push({bov:Math.min(1.2,this.boost*1.2)}); this.bovEspera=0.6; this.espT=0; this.espCortado=false; }
+  espirro(){ // valvula de alivio: so com turbo cheio, e no maximo um por vez. curto: pe no fundo (troca rapida; usado na versao 2)
+    if(this.boost>0.3 && this.bovEspera<=0){ this.eventos.push({bov:Math.min(1.2,this.boost*1.2), curto:(this.pedal||0)>0.5?1:0}); this.bovEspera=0.6; this.espT=0; this.espCortado=false; }
   }
   passo(dt,ent){ // ent: {acel:0..1, freio:0..1}
     const acel=ent.acel||0, freio=ent.freio||0, w2rpm=60/(2*Math.PI);
